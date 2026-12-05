@@ -1,0 +1,68 @@
+# Manual (re-)publish of the image for an existing release, e.g. when release.yml created the tag
+# and GitHub release but its publish job never ran or failed before pushing.
+# Actions > Publish release image > Run workflow, then enter the tag (vX.Y.Z).
+#
+# Same tag rules as release.yml. Nothing is pushed unless the tag is still the latest release (so
+# `latest` never moves backwards), and publish-image.yml refuses to overwrite an existing X.Y.Z.
+# SPDX-License-Identifier: MIT
+name: Publish release image
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to publish, e.g. v0.1.0
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: Check the tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      major: ${{ steps.tag.outputs.major }}
+    steps:
+      - name: Check the tag
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$TAG' is not of the form vX.Y.Z"
+            exit 1
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+          version=${TAG#v}
+          {
+            echo "version=$version"
+            echo "major=${version%%.*}"
+          } >>"$GITHUB_OUTPUT"
+
+  publish:
+    name: Publish image
+    needs: resolve
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/publish-image.yml
+    with:
+      ref: ${{ inputs.tag }}
+      version: ${{ needs.resolve.outputs.version }}
+      only-if-latest-release: true
+      tags: |
+        type=semver,pattern={{version}},value=${{ inputs.tag }}
+        type=semver,pattern={{major}}.{{minor}},value=${{ inputs.tag }}
+        type=semver,pattern={{major}},value=${{ inputs.tag }},enable=${{ needs.resolve.outputs.major != '0' }}
+        type=raw,value=latest

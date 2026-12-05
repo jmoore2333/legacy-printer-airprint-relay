@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Runs the privacy check over the working tree and the whole history before anything is pushed, so a
+# leak is caught while it can still be fixed locally. Enable once per clone:
+#   git config core.hooksPath .githooks
+# SPDX-License-Identifier: MIT
+set -euo pipefail
+exec "$(git rev-parse --show-toplevel)/scripts/privacy-check.sh" --history

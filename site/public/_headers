@@ -1,0 +1,29 @@
+# Response headers for the static assets (Cloudflare Workers static assets "_headers" file).
+# This file is read by Cloudflare and is not served itself.
+
+# Every response: the page cannot be framed, and nothing is loaded from other origins, with one
+# exception. The zone has Cloudflare Web Analytics on automatic setup, so Cloudflare adds its beacon
+# script (static.cloudflareinsights.com) to the page at the edge; script-src lets it run. The beacon
+# reports to /cdn-cgi/rum on this host ('self'); cloudflareinsights.com is the endpoint Cloudflare's
+# documentation asks a policy to allow. 'self' also covers a same-origin script that Cloudflare's
+# bot detection may add. The repository itself ships no JavaScript.
+# scripts/site-check.sh pins this line: change both together.
+/*
+  Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Content-Type-Options: nosniff
+
+# Tell agents where the Markdown version and the llms.txt summary are.
+/
+  Link: </index.md>; rel="alternate"; type="text/markdown", </llms.txt>; rel="describedby"
+
+/index.md
+  Content-Type: text/markdown; charset=utf-8
+
+/llms.txt
+  Content-Type: text/plain; charset=utf-8
+
+# Addresses on workers.dev (none are enabled) must never be indexed. The rule names the host, so it cannot
+# apply to legacyprinters.moore.nyc.
+https://:version.:subdomain.workers.dev/*
+  X-Robots-Tag: noindex

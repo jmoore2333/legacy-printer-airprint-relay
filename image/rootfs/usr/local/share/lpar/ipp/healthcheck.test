@@ -1,0 +1,15 @@
+# Container healthcheck run by lpar-healthcheck against the local queue (ipptool test file).
+# SPDX-License-Identifier: MIT
+{
+  NAME "Queue accepts jobs and is not stopped"
+  OPERATION Get-Printer-Attributes
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  ATTR keyword requested-attributes printer-is-accepting-jobs,printer-state
+  STATUS successful-ok
+  EXPECT printer-is-accepting-jobs OF-TYPE boolean WITH-VALUE true
+  # 3 = idle, 4 = processing; 5 = stopped (paused, or the backend gave up) means jobs never print.
+  EXPECT printer-state OF-TYPE enum WITH-VALUE 3,4
+}

@@ -1,0 +1,286 @@
+# Reusable workflow: build, test and publish the multi-arch image to ghcr.io/<owner>/<repo>.
+# Called by release.yml (a new release), publish-release.yml (manual re-publish of a release) and
+# rebuild.yml (weekly refresh of the latest release); it never runs on its own. Steps:
+#   0. resolve the base image: the debian:trixie-slim tag pinned in the Dockerfile is re-resolved to
+#      its current digest (unless the caller passes one), so every image starts from the newest base;
+#   1. build linux/amd64 from scratch (no layer cache, so Debian packages are current) and load it;
+#   2. run the end-to-end suite against that image and report fixable vulnerabilities (Grype);
+#   3. build linux/arm64 the same way (QEMU) and run a short end-to-end smoke test against it;
+#   4. refuse to overwrite an existing version tag, then build linux/amd64 + linux/arm64 (layers
+#      come from steps 1 and 3, i.e. exactly what was tested) and push with SBOM + max-mode provenance;
+#   5. add a GitHub artifact attestation (public repositories only).
+# SPDX-License-Identifier: MIT
+name: Publish image
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git tag to build, e.g. v1.2.3
+        type: string
+        required: true
+      version:
+        description: Version baked into the image (VERSION build arg, shown by lpar-status)
+        type: string
+        required: true
+      tags:
+        description: docker/metadata-action tag rules (one per line)
+        type: string
+        required: true
+      base-image:
+        description: Optional BASE_IMAGE build arg (image@digest); default = current digest of the Dockerfile's base tag
+        type: string
+        required: false
+        default: ""
+      only-if-latest-release:
+        description: Skip the push if `ref` is no longer the latest GitHub release when the tests finish
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Build, test and push
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io/<owner>/<repo>
+      id-token: write # sign the provenance attestation (Sigstore OIDC)
+      attestations: write # store the attestation
+    env:
+      IMAGE_DESCRIPTION: >-
+        AirPrint relay for legacy network printers: CUPS + Avahi, configured entirely from environment
+        variables (MIT code; bundles Debian packages under their own licences, see THIRD_PARTY_NOTICES.md)
+    steps:
+      - name: Check out ${{ inputs.ref }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Prepare build settings
+        id: prep
+        env:
+          VERSION: ${{ inputs.version }}
+          BASE_IMAGE: ${{ inputs.base-image }}
+        run: |
+          revision=$(git rev-parse HEAD)
+          if [ -z "$BASE_IMAGE" ]; then
+            # Re-resolve the Dockerfile's `ARG BASE_IMAGE=<repo>:<tag>@sha256:...` to the tag's current
+            # digest. (Dependabot cannot update an ARG-based FROM, so the committed digest ages.)
+            current=$(sed -n 's/^ARG BASE_IMAGE=//p' image/Dockerfile | head -n 1)
+            if [ -n "$current" ]; then
+              ref=${current%@*}
+              digest=$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' | jq -r .digest)
+              if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+                echo "::error::Could not resolve a digest for $ref"
+                exit 1
+              fi
+              BASE_IMAGE="$ref@$digest"
+              echo "Base image: \`$current\` -> \`$BASE_IMAGE\`" >>"$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          {
+            echo "image=ghcr.io/${GITHUB_REPOSITORY,,}"
+            echo "revision=$revision"
+            echo "base-image=$BASE_IMAGE"
+            echo "base-name=${BASE_IMAGE%@*}"
+            echo "base-digest=$([[ "$BASE_IMAGE" == *@* ]] && echo "${BASE_IMAGE##*@}")"
+            echo "build-args<<EOF"
+            echo "VERSION=$VERSION"
+            echo "REVISION=$revision"
+            # Only set BASE_IMAGE when known: an empty value would replace the Dockerfile default.
+            if [ -n "$BASE_IMAGE" ]; then echo "BASE_IMAGE=$BASE_IMAGE"; fi
+            echo "EOF"
+          } >>"$GITHUB_OUTPUT"
+
+      - name: Set up QEMU (arm64 emulation)
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build linux/amd64 test image (no cache)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: image/Dockerfile
+          platforms: linux/amd64
+          load: true
+          no-cache: true
+          pull: true
+          tags: legacy-printer-airprint-relay:publish-test
+          build-args: ${{ steps.prep.outputs.build-args }}
+          # A cache scope private to this run, so step 3 reuses exactly the tested amd64 layers.
+          cache-to: type=gha,scope=publish-${{ github.run_id }}-${{ github.run_attempt }},mode=max
+
+      - name: End-to-end tests
+        env:
+          LPAR_IMAGE: legacy-printer-airprint-relay:publish-test
+        run: tests/e2e/run.sh
+
+      # Same as step 1 for linux/arm64, under QEMU. Only a short subset of the suite runs: emulation
+      # is slow, and the full suite already ran natively on amd64.
+      - name: Build linux/arm64 test image (no cache, emulated)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: image/Dockerfile
+          platforms: linux/arm64
+          load: true
+          no-cache: true
+          pull: true
+          tags: legacy-printer-airprint-relay:publish-test-arm64
+          build-args: ${{ steps.prep.outputs.build-args }}
+          cache-to: type=gha,scope=publish-${{ github.run_id }}-${{ github.run_attempt }}-arm64,mode=max
+
+      - name: End-to-end smoke test (linux/arm64, emulated)
+        env:
+          LPAR_IMAGE: legacy-printer-airprint-relay:publish-test-arm64
+          DOCKER_DEFAULT_PLATFORM: linux/arm64
+          E2E_HEALTH_TIMEOUT: "300"
+        run: tests/e2e/run.sh config_validation boot capabilities
+
+      # Report only: this build already has the newest Debian packages, so holding it back would
+      # leave users on an older image with the same findings. CI (ci.yml) is the blocking scan.
+      - name: Scan image with Grype (report only)
+        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        with:
+          image: legacy-printer-airprint-relay:publish-test
+          only-fixed: true
+          severity-cutoff: high
+          fail-build: false
+          output-format: table
+          cache-db: true
+
+      - name: Confirm ${{ inputs.ref }} is still the latest release
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.ref }}
+          CHECK: ${{ inputs.only-if-latest-release }}
+        run: |
+          push=true
+          if [ "$CHECK" = true ]; then
+            latest=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+              --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')
+            if [ "$latest" != "$REF" ]; then
+              echo "::notice::$REF is no longer the latest release ($latest); not moving the floating tags."
+              push=false
+            fi
+          fi
+          echo "push=$push" >>"$GITHUB_OUTPUT"
+
+      - name: Log in to GitHub Container Registry
+        if: steps.guard.outputs.push == 'true'
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      # X.Y.Z is written once and never moved; a re-run must not replace it with a new build.
+      - name: Refuse to overwrite an existing version tag
+        if: steps.guard.outputs.push == 'true'
+        env:
+          IMAGE: ${{ steps.prep.outputs.image }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
+            echo "::error::$IMAGE:$VERSION already exists; version tags are never overwritten (release a new version)."
+            exit 1
+          fi
+
+      - name: Image metadata
+        if: steps.guard.outputs.push == 'true'
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        env:
+          # GHCR reads the description of a multi-arch image from the index annotations.
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
+        with:
+          images: ${{ steps.prep.outputs.image }}
+          flavor: latest=false
+          tags: ${{ inputs.tags }}
+          # licenses: metadata-action would otherwise copy the repository's licence (MIT), but the image
+          # mostly consists of Debian packages under GPL, LGPL, AGPL and other licences.
+          labels: |
+            org.opencontainers.image.title=legacy-printer-airprint-relay
+            org.opencontainers.image.description=${{ env.IMAGE_DESCRIPTION }}
+            org.opencontainers.image.version=${{ inputs.version }}
+            org.opencontainers.image.revision=${{ steps.prep.outputs.revision }}
+            org.opencontainers.image.licenses=NOASSERTION
+            org.opencontainers.image.base.name=${{ steps.prep.outputs.base-name }}
+            org.opencontainers.image.base.digest=${{ steps.prep.outputs.base-digest }}
+          annotations: |
+            org.opencontainers.image.title=legacy-printer-airprint-relay
+            org.opencontainers.image.description=${{ env.IMAGE_DESCRIPTION }}
+            org.opencontainers.image.version=${{ inputs.version }}
+            org.opencontainers.image.revision=${{ steps.prep.outputs.revision }}
+            org.opencontainers.image.licenses=NOASSERTION
+            org.opencontainers.image.base.name=${{ steps.prep.outputs.base-name }}
+            org.opencontainers.image.base.digest=${{ steps.prep.outputs.base-digest }}
+
+      - name: Build and push linux/amd64 + linux/arm64
+        if: steps.guard.outputs.push == 'true'
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: image/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          build-args: ${{ steps.prep.outputs.build-args }}
+          cache-from: |
+            type=gha,scope=publish-${{ github.run_id }}-${{ github.run_attempt }}
+            type=gha,scope=publish-${{ github.run_id }}-${{ github.run_attempt }}-arm64
+          provenance: mode=max
+          sbom: true
+
+      # Artifact attestations need a public repository on GitHub Free/Pro/Team plans, so this step
+      # is skipped while the repository is private (the BuildKit SBOM + provenance above still apply).
+      - name: Check repository visibility
+        if: steps.guard.outputs.push == 'true'
+        id: visibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "visibility=$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" >>"$GITHUB_OUTPUT"
+
+      - name: Attest build provenance
+        if: steps.guard.outputs.push == 'true' && steps.visibility.outputs.visibility == 'public'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.prep.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false # storage records are only available to organisation-owned repositories
+
+      - name: Summary
+        if: steps.guard.outputs.push == 'true'
+        env:
+          IMAGE: ${{ steps.prep.outputs.image }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+          VERSION: ${{ inputs.version }}
+          BASE_IMAGE: ${{ steps.prep.outputs.base-image }}
+        run: |
+          {
+            echo "### Published $IMAGE ($VERSION)"
+            echo
+            echo "Digest: \`$DIGEST\`"
+            if [ -n "$BASE_IMAGE" ]; then echo; echo "Base image: \`$BASE_IMAGE\`"; fi
+            echo
+            echo "Tags:"
+            echo
+            while IFS= read -r tag; do [ -z "$tag" ] || echo "- \`$tag\`"; done <<<"$TAGS"
+          } >>"$GITHUB_STEP_SUMMARY"

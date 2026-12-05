@@ -1,0 +1,152 @@
+name: Printer compatibility report / new profile
+description: Tell us how the relay works with your printer (good or bad), or propose a built-in printer profile.
+title: "[Printer]: "
+labels: ["printer-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Reports like this fill the
+        [Compatibility-List](https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Compatibility-List)
+        and help decide which printers get a built-in profile. To write a profile yourself, see
+        [Create-a-Printer-Profile](https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Create-a-Printer-Profile).
+
+        **This issue is public.** Do not include IP addresses, host names or serial numbers. Never attach a vendor
+        PPD file: they are usually not redistributable. Describing its settings is fine.
+
+  - type: input
+    id: model
+    attributes:
+      label: Printer manufacturer and model
+      placeholder: "Xerox DocuPrint N17b"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: result
+    attributes:
+      label: Overall result
+      options:
+        - Works
+        - Partly works (details below)
+        - Does not work
+        - Not tested yet; proposing a profile
+    validations:
+      required: true
+
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection (PRINTER_URI scheme)
+      options:
+        - "socket:// (raw / JetDirect, usually port 9100)"
+        - "lpd://"
+        - "ipp://"
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: language
+    attributes:
+      label: Printer language
+      options:
+        - PostScript
+        - PCL
+        - PostScript and PCL
+        - Not sure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: driver
+    attributes:
+      label: Driver used
+      options:
+        - "Built-in profile: generic-postscript"
+        - "Built-in profile: xerox-docuprint-n17"
+        - Built-in template with my own settings (MODEL_NAME, DUPLEX, ...)
+        - PPD_MODEL (a driver CUPS already ships)
+        - PPD_FILE (my own vendor PPD)
+    validations:
+      required: true
+
+  - type: textarea
+    id: settings
+    attributes:
+      label: Profile or environment settings
+      description: The printer-related variables you set (no addresses or passwords).
+      render: shell
+      placeholder: |
+        PRINTER_PROFILE=generic-postscript
+        MODEL_NAME=Example LaserPrinter 1200
+        MANUFACTURER=Example
+        LANGUAGE_LEVEL=2
+        RESOLUTION=600
+        DUPLEX=true
+        PAPER_SIZE=Letter
+    validations:
+      required: true
+
+  - type: input
+    id: image
+    attributes:
+      label: Image tag or version
+      placeholder: "1.2.3"
+    validations:
+      required: true
+
+  - type: input
+    id: host
+    attributes:
+      label: Host platform
+      placeholder: "Synology DS920+ (DSM 7.2.2) with Portainer"
+    validations:
+      required: true
+
+  - type: input
+    id: clients
+    attributes:
+      label: Client devices tested
+      placeholder: "iPhone (iOS 26.0), MacBook (macOS 26.0)"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works?
+      description: Tick everything you verified. Leave untested or failing items unticked and explain below.
+      options:
+        - label: The printer is discovered on iPhone / iPad
+        - label: The printer is discovered on a Mac
+        - label: A page with text and images prints correctly
+        - label: The paper-size list offers only the paper you configured
+        - label: Two-sided printing works (printers with a duplex unit)
+        - label: Colour printing works (colour printers)
+        - label: A job sent while the printer was off printed after it was switched on
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Problems, workarounds and notes
+    validations:
+      required: false
+
+  - type: dropdown
+    id: list
+    attributes:
+      label: Can we add this printer to the Compatibility-List?
+      options:
+        - "Yes"
+        - "No"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I removed or replaced private IP addresses, host names and serial numbers, and attached no vendor PPD.
+          required: true

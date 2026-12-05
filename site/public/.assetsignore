@@ -1,0 +1,6 @@
+# Files that may turn up in this folder and must never be uploaded with the site.
+# Same syntax as .gitignore. Wrangler does not upload this file either.
+.DS_Store
+Thumbs.db
+*.swp
+*~

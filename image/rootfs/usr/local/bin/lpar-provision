@@ -1,0 +1,98 @@
+#!/bin/sh
+# Idempotently create/update the shared print queue from the environment.
+# The driver (PPD) is only re-uploaded when its source, the default paper size or the image version
+# changes, or when the installed copy was edited (e.g. "Set Default Options" in the web UI).
+# SPDX-License-Identifier: MIT
+set -eu
+# shellcheck source=image/rootfs/usr/local/lib/lpar/common.sh
+. /usr/local/lib/lpar/common.sh
+
+state_file="$LPAR_STATE_DIR/$QUEUE_NAME.driver"
+installed_ppd="/etc/cups/ppd/$QUEUE_NAME.ppd"
+mkdir -p "$LPAR_STATE_DIR"
+
+# Work out which driver we use and a fingerprint for it.
+driver_kind='template'
+if [ -n "${PPD_MODEL:-}" ]; then
+  driver_kind='model'
+  # CUPS generates the PPD from the model; an image update may change it.
+  fingerprint="model:$PPD_MODEL|image=$(cat "$LPAR_SHARE/VERSION" 2>/dev/null || echo unknown)"
+elif [ -n "${PPD_FILE:-}" ]; then
+  driver_kind='file'
+  ppd_src=$PPD_FILE
+  fingerprint="file:$(sha256sum "$PPD_FILE" | cut -d' ' -f1)"
+else
+  ppd_src="$LPAR_STATE_DIR/$QUEUE_NAME.generated.ppd"
+  lpar-render-ppd "$ppd_src"
+  fingerprint="template:$(sha256sum "$ppd_src" | cut -d' ' -f1)"
+fi
+fingerprint="$fingerprint|paper=$PAPER_SIZE"
+
+ppd_hash() { sha256sum "$installed_ppd" 2>/dev/null | cut -d' ' -f1; }
+# State file: line 1 = source fingerprint, line 2 = hash of the PPD as installed by the last start.
+previous=$(sed -n 1p "$state_file" 2>/dev/null || true)
+previous_installed=$(sed -n 2p "$state_file" 2>/dev/null || true)
+queue_exists=false
+lpstat -p "$QUEUE_NAME" >/dev/null 2>&1 && queue_exists=true
+
+# Settings that the web UI or lpadmin could have changed are reset on every start as well: allowed and
+# denied users (-u allow:all clears both lists) and quotas.
+set -- -p "$QUEUE_NAME" -E -v "$PRINTER_URI" -D "$PRINTER_INFO" -L "$PRINTER_LOCATION" \
+  -o printer-is-shared=true -o printer-error-policy=retry-job -o printer-op-policy=default \
+  -o job-sheets-default=none,none -u allow:all \
+  -o job-quota-period=0 -o job-k-limit=0 -o job-page-limit=0
+driver_changed=false
+if [ "$queue_exists" = false ] || [ "$previous" != "$fingerprint" ] ||
+  [ "$previous_installed" != "$(ppd_hash)" ]; then
+  driver_changed=true
+  if [ "$driver_kind" = model ]; then
+    set -- "$@" -m "$PPD_MODEL"
+  else
+    set -- "$@" -P "$ppd_src"
+  fi
+fi
+
+# lpadmin warns that PPD drivers are deprecated in a future CUPS; that is expected here.
+# Its messages can quote the device URI, so a user name and password in it are masked.
+if ! out=$(lpadmin "$@" 2>&1); then
+  printf '%s\n' "$out" | mask_uri_credentials >&2
+  die "lpadmin failed to configure queue '$QUEUE_NAME'"
+fi
+printf '%s\n' "$out" | grep -v -i 'drivers are deprecated' | sed '/^$/d' | mask_uri_credentials |
+  while IFS= read -r l; do warn "lpadmin: $l"; done
+
+if [ "$driver_kind" != template ]; then
+  # Vendor PPDs: every requested paper size must be one the driver offers (cupsd silently leaves
+  # the others out of what it advertises). Checked on every start, because EXTRA_PAPER_SIZES can
+  # change without the driver being installed again. Then the default is selected server-side.
+  choices=$(lpoptions -p "$QUEUE_NAME" -l 2>/dev/null | sed -n 's/^PageSize[^:]*: *//p' | tr -d '*')
+  for s in $PAPER_SIZES; do
+    case " $choices " in
+      *" $s "*) continue ;;
+    esac
+    if [ "$s" = "$PAPER_SIZE" ]; then
+      die "PAPER_SIZE '$s' is not offered by this PPD (it offers: $choices)"
+    fi
+    die "EXTRA_PAPER_SIZES entry '$s' is not offered by this PPD (it offers: $choices)"
+  done
+  if [ "$driver_changed" = true ]; then
+    lpadmin -p "$QUEUE_NAME" -o PageSize="$PAPER_SIZE" 2>&1 | grep -v -i 'drivers are deprecated' || true
+  fi
+fi
+printf '%s\n%s\n' "$fingerprint" "$(ppd_hash)" >"$state_file"
+
+if [ "$driver_changed" = true ]; then
+  log "queue '$QUEUE_NAME' configured ($driver_kind driver installed)"
+else
+  log "queue '$QUEUE_NAME' updated (driver unchanged, not re-uploaded)"
+fi
+
+# Other queues (e.g. from a previous QUEUE_NAME) are kept unless PRUNE_QUEUES=true.
+for q in $(lpstat -e 2>/dev/null); do
+  [ "$q" = "$QUEUE_NAME" ] && continue
+  if [ "${PRUNE_QUEUES:-false}" = true ]; then
+    lpadmin -x "$q" && log "removed stale queue '$q' (PRUNE_QUEUES=true)"
+  else
+    warn "extra queue '$q' exists but is not advertised; set PRUNE_QUEUES=true to remove it"
+  fi
+done

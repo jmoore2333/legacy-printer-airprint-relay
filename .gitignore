@@ -1,0 +1,22 @@
+# Local configuration and secrets
+.env
+*.local.env
+.privacy-denylist
+# The file name the Configuration Reference suggests for the admin password (Docker secret)
+cups_admin_password.txt
+# Runtime data if someone uses bind mounts inside the checkout
+data/
+ppd/
+# OS / editor noise
+.DS_Store
+*.swp
+.idea/
+.vscode/
+# Vendor PPDs: most may only be redistributed verbatim, so never commit them (the template is *.ppd.in)
+*.ppd
+*.PPD
+*.ppd.gz
+*.PPD.gz
+# Landing site tooling (site/): Wrangler state and anything npx leaves behind
+.wrangler/
+node_modules/

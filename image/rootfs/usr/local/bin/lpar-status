@@ -1,0 +1,20 @@
+#!/bin/sh
+# Human-readable status for troubleshooting:  docker exec <container> lpar-status
+# SPDX-License-Identifier: MIT
+set -u
+# shellcheck source=/dev/null
+. /run/lpar/env 2>/dev/null || { echo "relay not initialised yet"; exit 1; }
+echo "== legacy-printer-airprint-relay $(cat /usr/local/share/lpar/VERSION 2>/dev/null)"
+echo "== Queue"
+lpstat -h "localhost:$CUPS_PORT" -l -p "$QUEUE_NAME" 2>&1 | sed 's/^/  /'
+lpstat -h "localhost:$CUPS_PORT" -v "$QUEUE_NAME" 2>&1 | sed -e 's#//[^/]*@#//***@#g' -e 's/^/  /'
+echo "== Jobs (not completed)"
+lpstat -h "localhost:$CUPS_PORT" -o "$QUEUE_NAME" 2>&1 | sed 's/^/  /'
+echo "== Advertised IPP attributes"
+ipptool -T 10 -tv "ipp://localhost:$CUPS_PORT/printers/$QUEUE_NAME" /usr/local/share/lpar/ipp/airprint-attrs.test 2>&1 |
+  grep -E ' = ' | sed 's/^ */  /'
+if [ "$AVAHI_MODE" = container ]; then
+  echo "== AirPrint (mDNS) service: $(cat /run/lpar/mdns 2>/dev/null || echo 'not established yet')"
+  echo "== AirPrint (mDNS) records visible from inside the container"
+  timeout 6 avahi-browse -rtp _ipp._tcp 2>/dev/null | grep '^=' | head -20 | sed 's/^/  /'
+fi

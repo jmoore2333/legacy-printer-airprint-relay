@@ -1,0 +1,16 @@
+# legacyprinters.moore.nyc: the landing page for legacy-printer-airprint-relay.
+#
+# Everything on this site is public. It may be crawled, indexed, quoted, and used by AI systems.
+#
+# Content Signals (https://contentsignals.org/) say what the content may be used for once collected:
+#   search    building a search index and showing results (links and short excerpts)
+#   ai-input  using the content as input to an AI model's answer (retrieval, grounding)
+#   ai-train  training or fine-tuning AI models
+#
+# A summary for AI assistants is at /llms.txt, and the page as Markdown is at /index.md.
+
+User-agent: *
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
+Allow: /
+
+Sitemap: https://legacyprinters.moore.nyc/sitemap.xml

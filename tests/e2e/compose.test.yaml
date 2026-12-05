@@ -1,0 +1,80 @@
+# End-to-end test topology (driven by tests/e2e/run.sh). Runs on any Docker host, no host
+# networking or real printer needed: "sink" plays a JetDirect printer on port 9100 and can be
+# stopped/started to simulate the printer being switched off/on.
+# SPDX-License-Identifier: MIT
+name: lpar-e2e
+
+x-image: &image ${LPAR_IMAGE:-legacy-printer-airprint-relay:dev}
+
+services:
+  relay:
+    image: *image
+    # The same minimal privileges as the published compose files, so the tests prove they suffice.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL, NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      PRINTER_URI: ${E2E_PRINTER_URI:?set by run.sh}
+      PRINTER_PROFILE: ${E2E_PROFILE:-xerox-docuprint-n17}
+      QUEUE_NAME: e2e
+      PRINTER_INFO: ${E2E_PRINTER_INFO:-E2E Relay}
+      PAPER_SIZE: ${E2E_PAPER_SIZE:-Letter}
+      DUPLEX: ${E2E_DUPLEX:-true}
+      MAX_JOB_TIME: ${E2E_MAX_JOB_TIME:-0}
+      JOB_RETRY_LIMIT: ${E2E_JOB_RETRY_LIMIT:-5}
+      JOB_RETRY_INTERVAL: ${E2E_JOB_RETRY_INTERVAL:-300}
+      CUPS_ADMIN_PASSWORD: ${E2E_ADMIN_PASSWORD:?set by run.sh}
+      LOG_LEVEL: info
+    volumes:
+      - cups-state:/etc/cups
+      - cups-spool:/var/spool/cups
+    networks:
+      e2e:
+        ipv4_address: ${E2E_SUBNET_PREFIX:-172.30.99}.5
+        priority: 100 # connected first: holds the default route, so it is the relay's "LAN"
+      # A second network, like another Docker bridge on a NAS: its clients must not be able to print.
+      outside:
+
+  sink:
+    image: alpine/socat@sha256:82ad20f6f6e29b91ff33b6662d24063522b1378f08fd8569cd3ab412cac13f50 # same as SOCAT_IMAGE in run.sh
+    command: ["-u", "TCP-LISTEN:9100,reuseaddr,fork", "OPEN:/out/received.prn,creat,append"]
+    profiles: ["sink"]
+    volumes:
+      - sink-out:/out
+    networks:
+      e2e:
+        ipv4_address: ${E2E_SUBNET_PREFIX:-172.30.99}.10
+
+  client:
+    image: *image
+    entrypoint: ["sleep", "infinity"]
+    volumes:
+      - ../fixtures:/fixtures:ro
+      - ../ipp:/ipp:ro
+      - sink-out:/sink:ro
+      # The image declares VOLUMEs for these; name them so `down -v` removes them (no leaked volumes).
+      - client-cups:/etc/cups
+      - client-spool:/var/spool/cups
+    networks:
+      e2e:
+        ipv4_address: ${E2E_SUBNET_PREFIX:-172.30.99}.20
+
+  outsider: # a client on the second network (only used with "run")
+    image: alpine/socat@sha256:82ad20f6f6e29b91ff33b6662d24063522b1378f08fd8569cd3ab412cac13f50 # same as SOCAT_IMAGE in run.sh
+    profiles: ["outside"]
+    networks:
+      - outside
+
+volumes:
+  cups-state:
+  cups-spool:
+  sink-out:
+  client-cups:
+  client-spool:
+
+networks:
+  e2e:
+    ipam:
+      config:
+        - subnet: ${E2E_SUBNET_PREFIX:-172.30.99}.0/24
+  outside: {} # subnet chosen by Docker

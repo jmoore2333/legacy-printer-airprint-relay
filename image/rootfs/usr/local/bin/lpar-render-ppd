@@ -1,0 +1,93 @@
+#!/bin/sh
+# Render the generic PostScript PPD template from the environment.
+# Usage: lpar-render-ppd OUTPUT.ppd
+# Inputs (env): MODEL_NAME MANUFACTURER LANGUAGE_LEVEL RESOLUTION PAPER_SIZE PAPER_SIZES
+#               PAGE_MARGIN COLOR DUPLEX
+# SPDX-License-Identifier: MIT
+set -eu
+# shellcheck source=image/rootfs/usr/local/lib/lpar/common.sh
+. /usr/local/lib/lpar/common.sh
+
+out=${1:?usage: lpar-render-ppd OUTPUT.ppd}
+template=${LPAR_PPD_TEMPLATE:-$LPAR_SHARE/templates/generic-postscript.ppd.in}
+
+for v in MODEL_NAME MANUFACTURER; do
+  eval "val=\${$v:-}"
+  # shellcheck disable=SC2154 # assigned by the eval above
+  case "$val" in
+    '') die "$v must not be empty" ;;
+    # The PPD's *ModelName allows only these characters (cupstestppd rejects anything else).
+    *[!-A-Za-z0-9\ ./+]*) die "$v may only contain letters, digits, spaces and . / + - (got '$val')" ;;
+  esac
+done
+[ ${#MODEL_NAME} -le 120 ] || die "MODEL_NAME is too long"
+
+margin=${PAGE_MARGIN:-12}
+pagesize='' pageregion='' imageable='' dimension=''
+for size in ${PAPER_SIZES:-$PAPER_SIZE}; do
+  info=$(paper_info "$size") || die "unsupported paper size $size"
+  # shellcheck disable=SC2086 # intentional word splitting of "w h pwg"
+  set -- $info
+  w=$1 h=$2
+  case "$size" in
+    Letter) label="US Letter" ;;
+    Legal) label="US Legal" ;;
+    *) label=$size ;;
+  esac
+  code="<</PageSize[$w $h]/ImagingBBox null>>setpagedevice"
+  pagesize="$pagesize*PageSize $size/$label: \"$code\"
+"
+  pageregion="$pageregion*PageRegion $size/$label: \"$code\"
+"
+  imageable="$imageable*ImageableArea $size/$label: \"$margin $margin $((w - margin)) $((h - margin))\"
+"
+  dimension="$dimension*PaperDimension $size/$label: \"$w $h\"
+"
+done
+
+duplex=
+if [ "${DUPLEX:-false}" = true ]; then
+  duplex='
+*OpenUI *Duplex/2-Sided Printing: PickOne
+*OrderDependency: 20 AnySetup *Duplex
+*DefaultDuplex: None
+*Duplex None/Off: "<</Duplex false>>setpagedevice"
+*Duplex DuplexNoTumble/Long Edge: "<</Duplex true/Tumble false>>setpagedevice"
+*Duplex DuplexTumble/Short Edge: "<</Duplex true/Tumble true>>setpagedevice"
+*CloseUI: *Duplex
+'
+fi
+
+if [ "${COLOR:-false}" = true ]; then
+  color_device=True color_space=RGB
+else
+  color_device=False color_space=Gray
+fi
+case "${LANGUAGE_LEVEL:-2}" in
+  3) ps_version=3010.000 ;;
+  *) ps_version=2017.000 ;;
+esac
+short=$(printf '%s' "$MODEL_NAME" | cut -c1-31)
+
+PPD_MANUFACTURER=$MANUFACTURER PPD_MODEL_NAME=$MODEL_NAME PPD_SHORT=$short PPD_PS_VERSION=$ps_version \
+  PPD_LANGUAGE_LEVEL=${LANGUAGE_LEVEL:-2} PPD_COLOR_DEVICE=$color_device PPD_COLOR_SPACE=$color_space \
+  PPD_PAPER_SIZE=$PAPER_SIZE PPD_RESOLUTION=${RESOLUTION:-600} PPD_PAGESIZE=$pagesize \
+  PPD_PAGEREGION=$pageregion PPD_IMAGEABLEAREA=$imageable PPD_PAPERDIMENSION=$dimension \
+  PPD_DUPLEX=$duplex awk '
+  BEGIN {
+    n = split("MANUFACTURER MODEL_NAME SHORT_NICKNAME PS_VERSION LANGUAGE_LEVEL COLOR_DEVICE COLOR_SPACE PAPER_SIZE RESOLUTION", k, " ")
+    map["MANUFACTURER"] = ENVIRON["PPD_MANUFACTURER"]; map["MODEL_NAME"] = ENVIRON["PPD_MODEL_NAME"]
+    map["SHORT_NICKNAME"] = ENVIRON["PPD_SHORT"]; map["PS_VERSION"] = ENVIRON["PPD_PS_VERSION"]
+    map["LANGUAGE_LEVEL"] = ENVIRON["PPD_LANGUAGE_LEVEL"]; map["COLOR_DEVICE"] = ENVIRON["PPD_COLOR_DEVICE"]
+    map["COLOR_SPACE"] = ENVIRON["PPD_COLOR_SPACE"]; map["PAPER_SIZE"] = ENVIRON["PPD_PAPER_SIZE"]
+    map["RESOLUTION"] = ENVIRON["PPD_RESOLUTION"]
+    block["@PAGESIZE@"] = ENVIRON["PPD_PAGESIZE"]; block["@PAGEREGION@"] = ENVIRON["PPD_PAGEREGION"]
+    block["@IMAGEABLEAREA@"] = ENVIRON["PPD_IMAGEABLEAREA"]; block["@PAPERDIMENSION@"] = ENVIRON["PPD_PAPERDIMENSION"]
+    block["@DUPLEX@"] = ENVIRON["PPD_DUPLEX"]
+  }
+  ($0 in block) { printf "%s", block[$0]; next }
+  {
+    for (i = 1; i <= n; i++) gsub("@" k[i] "@", map[k[i]])
+    print
+  }' "$template" >"$out.tmp"
+mv "$out.tmp" "$out"

@@ -1,0 +1,30 @@
+#!/bin/sh
+# Verify, over IPP, that the queue advertises what the environment asked for.
+# SELFCHECK=warn downgrades failures to warnings (useful while developing a vendor PPD).
+# lpar-entrypoint has already rejected any value other than strict or warn.
+# SPDX-License-Identifier: MIT
+set -eu
+# shellcheck source=image/rootfs/usr/local/lib/lpar/common.sh
+. /usr/local/lib/lpar/common.sh
+
+mode=${SELFCHECK:-strict}
+info=$(paper_info "$PAPER_SIZE")
+media=${info##* }
+set -- -d "media=$media"
+# Colour and duplex are only asserted for the built-in template; vendor PPDs describe themselves.
+if [ -z "${PPD_FILE:-}" ] && [ -z "${PPD_MODEL:-}" ]; then
+  set -- "$@" -d "color=$COLOR"
+  if [ "$DUPLEX" = true ]; then set -- "$@" -d duplex=1; else set -- "$@" -d simplex=1; fi
+fi
+
+if out=$(ipptool -T 15 -t "$@" "ipp://127.0.0.1:$CUPS_PORT/printers/$QUEUE_NAME" \
+  "$LPAR_SHARE/ipp/selfcheck.test" 2>&1); then
+  log "self-check passed (media-default $media)"
+else
+  printf '%s\n' "$out" >&2
+  if [ "$mode" = warn ]; then
+    warn "self-check failed; continuing because SELFCHECK=warn"
+  else
+    die "self-check failed: the queue does not advertise the configured settings (set SELFCHECK=warn to continue anyway)"
+  fi
+fi

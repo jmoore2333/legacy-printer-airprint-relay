@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>Legacy Printer AirPrint Relay</title>
+  <rect width="128" height="128" rx="26" fill="#0f172a"/>
+  <g transform="translate(17 17) scale(0.74)">
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="8">
+      <g stroke="#e2e8f0">
+        <path d="M34 52V28a6 6 0 0 1 6-6h32a6 6 0 0 1 6 6v24"/>
+        <path d="M34 96H20A12 12 0 0 1 8 84V64a12 12 0 0 1 12-12h72a12 12 0 0 1 12 12v20a12 12 0 0 1-12 12H78"/>
+        <path d="M24 80h64"/>
+        <path d="M34 80v30a6 6 0 0 0 6 6h32a6 6 0 0 0 6-6V80"/>
+      </g>
+      <g stroke="#22d3ee">
+        <path d="M90 28a12 12 0 0 1 12 12"/>
+        <path d="M90 18a22 22 0 0 1 22 22"/>
+        <path d="M90 8a32 32 0 0 1 32 32"/>
+      </g>
+    </g>
+    <circle cx="90" cy="40" r="5.5" fill="#22d3ee"/>
+  </g>
+</svg>

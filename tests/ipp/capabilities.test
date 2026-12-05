@@ -1,0 +1,27 @@
+# Remote (LAN-side) view of the queue, as an AirPrint client would see it.
+# Variables: media (PWG name), duplex|simplex (defined or not), info (printer-info).
+# SPDX-License-Identifier: MIT
+{
+  NAME "Remote client sees the configured capabilities"
+  OPERATION Get-Printer-Attributes
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  ATTR keyword requested-attributes all,media-col-database
+  STATUS successful-ok
+  EXPECT printer-is-shared WITH-VALUE true
+  EXPECT printer-is-accepting-jobs WITH-VALUE true
+  EXPECT media-default WITH-VALUE "$media"
+  EXPECT media-supported WITH-ALL-VALUES "$media"
+  EXPECT media-ready WITH-ALL-VALUES "$media"
+  EXPECT media-col-ready
+  EXPECT color-supported WITH-VALUE false
+  EXPECT print-color-mode-supported WITH-ALL-VALUES "monochrome"
+  EXPECT sides-supported WITH-VALUE "two-sided-long-edge" IF-DEFINED duplex
+  EXPECT sides-supported WITH-ALL-VALUES "one-sided" IF-DEFINED simplex
+  EXPECT document-format-supported WITH-VALUE "application/pdf"
+  EXPECT document-format-supported WITH-VALUE "image/urf"
+  EXPECT urf-supported
+  EXPECT printer-info WITH-VALUE "$info" IF-DEFINED info
+}

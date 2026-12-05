@@ -1,0 +1,20 @@
+# Startup self-check run by lpar-selfcheck against the local queue (ipptool test file).
+# SPDX-License-Identifier: MIT
+{
+  NAME "Queue advertises the configured capabilities"
+  OPERATION Get-Printer-Attributes
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  ATTR keyword requested-attributes all,media-col-database
+  STATUS successful-ok
+  EXPECT printer-is-accepting-jobs OF-TYPE boolean WITH-VALUE true
+  EXPECT printer-is-shared OF-TYPE boolean WITH-VALUE true
+  EXPECT media-default OF-TYPE keyword WITH-VALUE "$media"
+  EXPECT media-ready WITH-VALUE "$media"
+  EXPECT document-format-supported WITH-VALUE "application/pdf"
+  EXPECT color-supported OF-TYPE boolean WITH-VALUE $color IF-DEFINED color
+  EXPECT sides-supported WITH-VALUE "two-sided-long-edge" IF-DEFINED duplex
+  EXPECT sides-supported WITH-ALL-VALUES "one-sided" IF-DEFINED simplex
+}

@@ -1,0 +1,49 @@
+*PPD-Adobe: "4.3"
+*% Generic PostScript printer description for legacy-printer-airprint-relay.
+*% Copyright (c) 2026 Jeremy Moore. SPDX-License-Identifier: MIT
+*% Rendered at container start by lpar-render-ppd from the container environment.
+*% Do not edit the rendered copy; change the environment (or use PPD_FILE) instead.
+*FormatVersion: "4.3"
+*FileVersion: "1.0"
+*LanguageVersion: English
+*LanguageEncoding: ISOLatin1
+*PCFileName: "LPARPS.PPD"
+*Manufacturer: "@MANUFACTURER@"
+*Product: "(@MODEL_NAME@)"
+*ModelName: "@MODEL_NAME@"
+*ShortNickName: "@SHORT_NICKNAME@"
+*NickName: "@MODEL_NAME@ (AirPrint relay)"
+*PSVersion: "(@PS_VERSION@) 0"
+*LanguageLevel: "@LANGUAGE_LEVEL@"
+*ColorDevice: @COLOR_DEVICE@
+*DefaultColorSpace: @COLOR_SPACE@
+*FileSystem: False
+*Throughput: "1"
+*LandscapeOrientation: Plus90
+*TTRasterizer: Type42
+
+*OpenUI *PageSize/Media Size: PickOne
+*OrderDependency: 10 AnySetup *PageSize
+*DefaultPageSize: @PAPER_SIZE@
+@PAGESIZE@
+*CloseUI: *PageSize
+
+*OpenUI *PageRegion/Media Size: PickOne
+*OrderDependency: 10 AnySetup *PageRegion
+*DefaultPageRegion: @PAPER_SIZE@
+@PAGEREGION@
+*CloseUI: *PageRegion
+
+*DefaultImageableArea: @PAPER_SIZE@
+@IMAGEABLEAREA@
+*DefaultPaperDimension: @PAPER_SIZE@
+@PAPERDIMENSION@
+
+*OpenUI *Resolution/Resolution: PickOne
+*OrderDependency: 20 AnySetup *Resolution
+*DefaultResolution: @RESOLUTION@dpi
+*Resolution @RESOLUTION@dpi/@RESOLUTION@ dpi: "<</HWResolution[@RESOLUTION@ @RESOLUTION@]>>setpagedevice"
+*CloseUI: *Resolution
+@DUPLEX@
+*DefaultFont: Courier
+*% End of generic-postscript.ppd

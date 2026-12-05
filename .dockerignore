@@ -1,0 +1,8 @@
+# Build context only needs image/, profiles/*.env and the licence files copied into the image
+*
+!image/
+!profiles/
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+profiles/_template.env
+profiles/README.md

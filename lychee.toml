@@ -1,0 +1,50 @@
+# lychee link checker configuration (https://lychee.cli.rs/), used by the "Links" job in CI.
+# Run it from the repository root; the remaps below expect the checkout to be mounted at /input:
+#
+#   docker run --rm -v "$PWD:/input:ro" -w /input lycheeverse/lychee:0.24.2 \
+#     --config lychee.toml --offline './**/*.md' site/public/llms.txt
+#
+# --offline checks only links inside the repository (what every CI run requires); drop it to check
+# external links as well (what pushes to main also run, as a non-blocking report).
+
+# Wiki pages link to each other GitHub-style, without the extension: [Quick start](Quick-Start).
+fallback_extensions = ["md"]
+
+# Links to this repository's wiki pages and files are checked against the checkout itself, so a link
+# to a page or file that a change adds, renames or removes is judged by that change, not by what is
+# published at the moment, and a link to a missing page fails.
+remap = [
+  'https://github\.com/jmoore2333/legacy-printer-airprint-relay/wiki/([A-Za-z0-9_.-]+) file:///input/docs/wiki/$1',
+  'https://github\.com/jmoore2333/legacy-printer-airprint-relay/(?:blob|tree)/main/([^#?]+) file:///input/$1',
+  # Raw files: the landing site's llms.txt points agents at the Markdown sources.
+  'https://raw\.githubusercontent\.com/jmoore2333/legacy-printer-airprint-relay/main/([^#?]+) file:///input/$1',
+  # The landing site's own addresses are checked against site/public, so they resolve before the
+  # site is deployed and a link to a file that is not there fails.
+  'https://legacyprinters\.moore\.nyc/?$ file:///input/site/public/index.html',
+  'https://legacyprinters\.moore\.nyc/([^#?]+) file:///input/site/public/$1',
+]
+
+exclude = [
+  # The container image is only published by the release workflow.
+  '^https://ghcr\.io/',
+  # Behind a Cloudflare bot challenge: always 403 to link checkers, although the page exists.
+  '^https://forums\.raspberrypi\.com/',
+  # Badge services throttle automated requests.
+  '^https://img\.shields\.io/',
+  '^https://ghcr-badge\.',
+  # Example addresses used in the docs: RFC 5737 192.0.2.0/24, localhost, mDNS .local names,
+  # RFC 2606 example domains.
+  '^[a-z]+://192\.0\.2\.',
+  '^https?://(localhost|127\.0\.0\.1)([:/]|$)',
+  '^https?://[^/]*\.local([:/]|$)',
+  '^https?://([^/]*\.)?example\.(com|org|net)([:/]|$)',
+]
+
+# Only web and file links; ipp://, socket:// and lpd:// examples are not checkable.
+scheme = ["https", "http", "file"]
+
+# 429 = rate limited: the link exists, the server just wants fewer requests.
+accept = ["100..=103", "200..=299", "429"]
+max_retries = 3
+retry_wait_time = 2
+timeout = 20

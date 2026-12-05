@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Legacy Printer AirPrint Relay: AirPrint for old printers</title>
+<meta name="description" content="Print from iPhone, iPad and Mac to your old network printer. A free, open-source Docker relay (CUPS + Avahi) makes PostScript and PCL printers AirPrint-compatible.">
+<link rel="canonical" href="https://legacyprinters.moore.nyc/">
+<link rel="alternate" type="text/markdown" href="/index.md" title="This page as Markdown">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/styles.css">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#0f172a" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#020617" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Legacy Printer AirPrint Relay">
+<meta property="og:title" content="AirPrint for the old network printer that still works perfectly">
+<meta property="og:description" content="A free, open-source Docker relay (CUPS + Avahi) that makes legacy PostScript and PCL network printers AirPrint-compatible for iPhone, iPad and Mac. No drivers, no cloud.">
+<meta property="og:url" content="https://legacyprinters.moore.nyc/">
+<meta property="og:image" content="https://legacyprinters.moore.nyc/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Legacy Printer AirPrint Relay: a printer sending wireless signal arcs">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://legacyprinters.moore.nyc/#website",
+      "url": "https://legacyprinters.moore.nyc/",
+      "name": "Legacy Printer AirPrint Relay",
+      "inLanguage": "en"
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://legacyprinters.moore.nyc/#software",
+      "name": "Legacy Printer AirPrint Relay",
+      "alternateName": "legacy-printer-airprint-relay",
+      "description": "An AirPrint-compatible print server in Docker (CUPS + Avahi). It takes a legacy network printer, such as a PostScript or PCL laser that accepts jobs over JetDirect port 9100, LPD or IPP, and advertises it over Bonjour/mDNS, so iPhone, iPad and Mac print to it without drivers or apps.",
+      "url": "https://legacyprinters.moore.nyc/",
+      "applicationCategory": "UtilitiesApplication",
+      "operatingSystem": "Linux with Docker (linux/amd64, linux/arm64)",
+      "isAccessibleForFree": true,
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "license": "https://spdx.org/licenses/MIT.html",
+      "author": { "@type": "Person", "name": "Jeremy Moore" },
+      "sameAs": "https://github.com/jmoore2333/legacy-printer-airprint-relay"
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "@id": "https://legacyprinters.moore.nyc/#source",
+      "name": "legacy-printer-airprint-relay",
+      "codeRepository": "https://github.com/jmoore2333/legacy-printer-airprint-relay",
+      "programmingLanguage": "Shell",
+      "license": "https://spdx.org/licenses/MIT.html",
+      "targetProduct": { "@id": "https://legacyprinters.moore.nyc/#software" }
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://legacyprinters.moore.nyc/#questions",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Do I need drivers or an app on my iPhone, iPad or Mac?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. The relay looks like a native AirPrint printer, so iOS and macOS use their built-in printing. The only driver is inside the container." }
+        },
+        {
+          "@type": "Question",
+          "name": "Will my printer work?",
+          "acceptedAnswer": { "@type": "Answer", "text": "It very likely will if it is a network printer that accepts PostScript, or PCL with PPD_MODEL, over port 9100, LPD or IPP. Check the Compatibility List, and add your printer once it works." }
+        },
+        {
+          "@type": "Question",
+          "name": "Does it work with USB printers?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. USB printers are out of scope: the relay is built and tested for network printers. Alternatives include a small network print server box, or sharing the printer from the computer it is plugged into." }
+        },
+        {
+          "@type": "Question",
+          "name": "Does it need internet access?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. Discovery, printing and conversion all happen on your LAN. The host needs internet only to pull or update the image." }
+        },
+        {
+          "@type": "Question",
+          "name": "Why does it need host networking?",
+          "acceptedAnswer": { "@type": "Answer", "text": "iPhones find printers with multicast DNS, and multicast doesn't pass through Docker's default bridge network. macvlan or ipvlan networking also works and gives the container its own IP address; it is Experimental." }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I print from another VLAN, or over the internet?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Printing over the internet isn't supported: the relay is LAN-only by design. To print from another VLAN, add that VLAN's subnet to ALLOWED_NETWORKS and let mDNS reach it (for example, with an mDNS reflector on your router). An Apple configuration profile that points at the relay's address is an Experimental alternative." }
+        },
+        {
+          "@type": "Question",
+          "name": "Does it work with Windows or Android?",
+          "acceptedAnswer": { "@type": "Answer", "text": "That's Expected, but not validated yet. Windows can add the relay by URL with the Microsoft IPP Class Driver, and Android discovers it through its Default Print Service or Mopria." }
+        },
+        {
+          "@type": "Question",
+          "name": "I already use another CUPS AirPrint container. Why switch?",
+          "acceptedAnswer": { "@type": "Answer", "text": "This relay adds three things: jobs wait while the printer is off, iOS offers the correct paper sizes, and the whole configuration lives in environment variables. Moving over takes a few minutes." }
+        },
+        {
+          "@type": "Question",
+          "name": "Is this made by Apple or Xerox?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. It's an independent MIT-licensed project. AirPrint is a trademark of Apple Inc., and the relay is \"AirPrint-compatible\" because it speaks the same open standards (IPP and DNS-SD)." }
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="slot">
+  <div class="slot-inner">
+    <a class="brand" href="/">
+      <svg class="mark" viewBox="0 0 128 128" width="34" height="34" aria-hidden="true">
+        <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="7">
+          <g class="mark-body">
+            <path d="M34 52V28a6 6 0 0 1 6-6h32a6 6 0 0 1 6 6v24"/>
+            <path d="M34 96H20A12 12 0 0 1 8 84V64a12 12 0 0 1 12-12h72a12 12 0 0 1 12 12v20a12 12 0 0 1-12 12H78"/>
+            <path d="M24 80h64"/>
+            <path d="M34 80v30a6 6 0 0 0 6 6h32a6 6 0 0 0 6-6V80"/>
+          </g>
+          <g class="mark-signal">
+            <path d="M90 28a12 12 0 0 1 12 12"/>
+            <path d="M90 18a22 22 0 0 1 22 22"/>
+            <path d="M90 8a32 32 0 0 1 32 32"/>
+          </g>
+        </g>
+        <circle class="mark-dot" cx="90" cy="40" r="5"/>
+      </svg>
+      <span>Legacy Printer AirPrint Relay</span>
+    </a>
+    <nav class="slot-links" aria-label="Project">
+      <a class="docs-link" href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki">Documentation</a>
+      <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="hero">
+    <div class="sheet">
+      <h1>Print from your iPhone, iPad and Mac to the old network printer that still works perfectly.</h1>
+      <p class="lede">Legacy Printer AirPrint Relay is a small Docker container (CUPS + Avahi) that makes an older network printer show up as an AirPrint-compatible printer on iPhone, iPad and Mac. Your devices need no drivers or apps, and nothing goes through the cloud.</p>
+      <p class="actions">
+        <a class="button button-primary" href="https://github.com/jmoore2333/legacy-printer-airprint-relay">View on GitHub</a>
+        <a class="button button-secondary" href="#quick-start">Quick start</a>
+      </p>
+      <p class="runs-on">Free, and the project’s code is MIT-licensed. Runs on a Synology NAS, a Raspberry Pi or any always-on Linux machine on the same network as your devices.</p>
+    </div>
+  </div>
+
+  <section class="band" aria-labelledby="why">
+    <h2 id="why">Why this one</h2>
+    <p>Plenty of solid laser printers were built before AirPrint existed. The relay keeps them in use, and it handles the things that usually go wrong with a do-it-yourself print server.</p>
+    <dl class="spec">
+      <div>
+        <dt>Jobs wait while the printer is off</dt>
+        <dd>Print while the printer is switched off and the job waits, then prints when the printer comes back (up to 7 days with <code>socket://</code>). It is not cancelled after the usual CUPS limit of 3 hours. <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Printer-Off-and-Job-Retention">How jobs are kept</a>.</dd>
+      </div>
+      <div>
+        <dt>iOS offers only the paper you load</dt>
+        <dd>Set <code>PAPER_SIZE=Letter</code> (or <code>A4</code>) and that is the only size the iPhone print sheet offers, instead of A4, A5 and A6 on a Letter printer. <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Paper-Size-and-iOS">Paper size and iOS</a>.</dd>
+      </div>
+      <div>
+        <dt>Configured by environment variables</dt>
+        <dd>There is no CUPS web console step and no manual <code>lpadmin</code>. The queue, driver and AirPrint advertisement are rebuilt from your settings every time the container starts. <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Configuration-Reference">Every setting</a>.</dd>
+      </div>
+      <div>
+        <dt>Checks itself at start</dt>
+        <dd>Before it advertises the printer, the relay asks its own queue over IPP whether it offers the paper size and PDF support you configured. A bad setting stops the container with a readable <code>[lpar] ERROR</code> message.</dd>
+      </div>
+      <div>
+        <dt>Safe defaults</dt>
+        <dd>It is built for your LAN only, remote administration is off, and no secrets are written to the logs. <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Security">Security</a>.</dd>
+      </div>
+      <div>
+        <dt>Multi-arch image, rebuilt weekly</dt>
+        <dd>Built on Debian <code>trixie-slim</code> for <code>linux/amd64</code> and <code>linux/arm64</code>, and rebuilt every week (while the repository is active) to pick up Debian security fixes.</dd>
+      </div>
+      <div>
+        <dt>MIT-licensed, written from scratch</dt>
+        <dd>The image bundles unmodified Debian packages under their own licences, some of them GPL or AGPL (for example Ghostscript). See the <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/blob/main/THIRD_PARTY_NOTICES.md">third-party notices</a>.</dd>
+      </div>
+      <div>
+        <dt>Run on real hardware and by automated tests</dt>
+        <dd>It runs on Synology DSM 7.4 with Portainer, driving a Xerox DocuPrint N17b, and an end-to-end suite covers printer off and on, container re-creation during an outage, real multicast mDNS and more.</dd>
+      </div>
+    </dl>
+  </section>
+
+  <section class="band" aria-labelledby="how">
+    <h2 id="how">How it works</h2>
+    <p>Your devices talk to the relay as they would to any AirPrint printer. The relay talks to the printer in the language it already understands.</p>
+    <ol class="path" aria-label="The path of a print job">
+      <li class="node">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>
+        <strong>iPhone, iPad, Mac</strong>
+        <span>Print as to any AirPrint printer</span>
+      </li>
+      <li class="hop"><span>mDNS to discover, IPP to print</span></li>
+      <li class="node">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M3 9.5h18"/><path d="M6.5 7h1M10 7h1"/></svg>
+        <strong>Relay container</strong>
+        <span>On your NAS, Raspberry Pi or Linux host</span>
+        <ul>
+          <li><b>Avahi</b> advertises the AirPrint printer</li>
+          <li><b>CUPS</b> converts the job for the printer</li>
+          <li><b>Spool</b> holds jobs while the printer is off</li>
+        </ul>
+      </li>
+      <li class="hop"><span>Port 9100, LPD or IPP</span></li>
+      <li class="node">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9V4.5h10V9"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v5.5H7z"/></svg>
+        <strong>Legacy network printer</strong>
+        <span>PostScript or PCL</span>
+      </li>
+    </ol>
+    <p>Avahi announces the CUPS queue on your network with the Bonjour records iOS and macOS look for. The phone sends the job to CUPS over IPP. CUPS converts it for the printer’s language and delivers it over raw socket (JetDirect, port 9100), LPD or IPP. If the printer is off, the job waits in the spool until the printer is back.</p>
+    <p>The details are in <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/How-It-Works">How It Works</a>.</p>
+  </section>
+
+  <section class="band" aria-labelledby="quick-start">
+    <h2 id="quick-start">Quick start</h2>
+    <p>You need Docker with Compose v2 or later on an always-on Linux host in the same network (subnet or VLAN) as your iPhone, and a fixed IP address for the printer. Nothing else on the host may use TCP port 631: stop the host’s own CUPS, or set <code>CUPS_PORT</code>. The default profile sends PostScript; a printer that understands only PCL also needs <code>PPD_MODEL</code>.</p>
+    <div class="terminal" role="region" aria-label="Quick-start commands" tabindex="0">
+<pre><code>mkdir airprint-relay &amp;&amp; cd airprint-relay
+curl -fsSLO https://raw.githubusercontent.com/jmoore2333/legacy-printer-airprint-relay/main/compose.yaml
+curl -fsSL -o .env https://raw.githubusercontent.com/jmoore2333/legacy-printer-airprint-relay/main/.env.example
+nano .env               # REQUIRED: set PRINTER_URI to your printer, e.g. socket://192.0.2.10:9100
+docker compose up -d
+docker compose logs -f  # wait for "[lpar] ready: queue 'legacy-printer' -&gt; ..."</code></pre>
+    </div>
+    <p>Then print. On an iPhone or iPad, open <strong>Share › Print</strong> and select <strong>Legacy Printer</strong>. On a Mac, the printer is listed under <strong>System Settings › Printers &amp; Scanners</strong> when you add a printer.</p>
+    <p>The <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Quick-Start">Quick Start guide</a> has the checks for each step. There are separate guides for
+      <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Install-Synology-Portainer">Synology with Portainer</a>,
+      <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Install-Synology-Container-Manager">Synology Container Manager</a>,
+      <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Install-Raspberry-Pi">Raspberry Pi</a>,
+      <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Install-Unraid">Unraid</a>,
+      <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Install-TrueNAS-SCALE">TrueNAS SCALE</a>,
+      <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Install-QNAP">QNAP</a> and
+      <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Install-Proxmox">Proxmox</a>.</p>
+  </section>
+
+  <section class="band" aria-labelledby="run-on">
+    <h2 id="run-on">What it has been run on</h2>
+    <p>The project uses three status words and never claims more than has been checked. A status changes only with a real test report.</p>
+    <dl class="spec">
+      <div>
+        <dt>Tested</dt>
+        <dd>
+          <p class="means">Printers and client devices: run on real hardware. Software and platform behaviour: exercised by the automated end-to-end suite or on real hardware.</p>
+          <ul>
+            <li>Synology DSM 7.4 (x86_64) with Portainer</li>
+            <li>The image on <code>linux/amd64</code> and <code>linux/arm64</code>, by the end-to-end suite</li>
+            <li>iPhone (AirPrint) and Mac</li>
+            <li>Xerox DocuPrint N17b with duplex unit, over port 9100</li>
+          </ul>
+        </dd>
+      </div>
+      <div>
+        <dt>Expected</dt>
+        <dd>
+          <p class="means">Should work by design, but not validated yet. Reports are welcome.</p>
+          <ul>
+            <li>Other Synology DSM 7.2+ versions and arm64 models with Portainer, Synology Container Manager, Raspberry Pi OS 64-bit, Unraid, TrueNAS SCALE 24.10+, QNAP Container Station 3, Proxmox VE, and Docker Compose on your own Linux distribution</li>
+            <li>iPad (AirPrint), Windows (Microsoft IPP Class Driver), Android (Default Print Service or Mopria) and Linux (driverless IPP) clients</li>
+            <li>Other PostScript printers with the <code>generic-postscript</code> profile, PCL printers through <code>PPD_MODEL</code>, and the <code>lpd://</code> and <code>ipp://</code> connections</li>
+            <li>Xerox DocuPrint N17 without the duplex unit</li>
+          </ul>
+        </dd>
+      </div>
+      <div>
+        <dt>Experimental</dt>
+        <dd>
+          <p class="means">Known caveats, needs extra setup, or not validated.</p>
+          <ul>
+            <li>macOS or Windows as the relay host</li>
+            <li>macvlan or ipvlan networking</li>
+            <li>Devices on another VLAN or subnet, with a unicast configuration profile</li>
+          </ul>
+        </dd>
+      </div>
+    </dl>
+    <p>The full tables are in the <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Compatibility-List">Compatibility List</a> (printers), the <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Quick-Start">Quick Start guide</a> (hosts) and <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Clients">Clients</a>. If your printer works, <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/issues/new?template=printer_report.yml">send a printer report</a> so it can be listed.</p>
+  </section>
+
+  <section class="band" aria-labelledby="questions">
+    <h2 id="questions">Questions</h2>
+    <div class="faq">
+      <details>
+        <summary>Do I need drivers or an app on my iPhone, iPad or Mac?</summary>
+        <p>No. The relay looks like a native AirPrint printer, so iOS and macOS use their built-in printing. The only driver is inside the container.</p>
+      </details>
+      <details>
+        <summary>Will my printer work?</summary>
+        <p>It very likely will if it is a network printer that accepts PostScript, or PCL with <code>PPD_MODEL</code>, over port 9100, LPD or IPP. Check the <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Compatibility-List">Compatibility List</a>, and add your printer once it works.</p>
+      </details>
+      <details>
+        <summary>Does it work with USB printers?</summary>
+        <p>No. USB printers are out of scope: the relay is built and tested for network printers. Alternatives include a small network print server box, or sharing the printer from the computer it is plugged into.</p>
+      </details>
+      <details>
+        <summary>Does it need internet access?</summary>
+        <p>No. Discovery, printing and conversion all happen on your LAN. The host needs internet only to pull or update the image.</p>
+      </details>
+      <details>
+        <summary>Why does it need host networking?</summary>
+        <p>iPhones find printers with multicast DNS, and multicast doesn’t pass through Docker’s default bridge network. macvlan or ipvlan networking also works and gives the container its own IP address; it is Experimental. See <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Networking-Host-vs-Macvlan">Host vs macvlan networking</a>.</p>
+      </details>
+      <details>
+        <summary>Can I print from another VLAN, or over the internet?</summary>
+        <p>Printing over the internet isn’t supported: the relay is LAN-only by design. To print from another VLAN, add that VLAN’s subnet to <code>ALLOWED_NETWORKS</code> and let mDNS reach it (for example, with an mDNS reflector on your router). An Apple configuration profile that points at the relay’s address is an Experimental alternative. See <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Clients">Clients</a>.</p>
+      </details>
+      <details>
+        <summary>Does it work with Windows or Android?</summary>
+        <p>That’s Expected, but not validated yet. Windows can add the relay by URL with the Microsoft IPP Class Driver, and Android discovers it through its Default Print Service or Mopria. The steps are on <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Clients">Clients</a>.</p>
+      </details>
+      <details>
+        <summary>I already use another CUPS AirPrint container. Why switch?</summary>
+        <p>This relay adds three things: jobs wait while the printer is off, iOS offers the correct paper sizes, and the whole configuration lives in environment variables. Moving over takes a few minutes; see <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Migrating-from-synology-airprint">Migrating from synology-airprint</a>.</p>
+      </details>
+      <details>
+        <summary>Is this made by Apple or Xerox?</summary>
+        <p>No. It’s an independent MIT-licensed project. AirPrint is a trademark of Apple Inc., and the relay is “AirPrint-compatible” because it speaks the same open standards (IPP and DNS-SD).</p>
+      </details>
+    </div>
+    <p>More answers are in the <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/FAQ">FAQ</a> and the <a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Troubleshooting">Troubleshooting</a> guide.</p>
+  </section>
+</main>
+
+<footer class="foot">
+  <ul>
+    <li><a href="https://github.com/jmoore2333/legacy-printer-airprint-relay">Source code</a></li>
+    <li><a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki">Documentation</a></li>
+    <li><a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/releases/latest">Latest release</a></li>
+    <li><a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/issues">Report an issue</a></li>
+    <li><a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/blob/main/SECURITY.md">Security policy</a></li>
+    <li><a href="/index.md">This page as Markdown</a></li>
+    <li><a href="/llms.txt">llms.txt</a></li>
+  </ul>
+  <p><a href="https://github.com/jmoore2333/legacy-printer-airprint-relay/blob/main/LICENSE">MIT licence</a> © 2026 Jeremy Moore. The container image bundles Debian packages such as CUPS, Avahi and Ghostscript under their own licences.</p>
+  <p class="fine-print">AirPrint, Bonjour, iPhone, iPad, Mac and macOS are trademarks of Apple Inc., registered in the U.S. and other countries. Xerox is a trademark of Xerox Corporation. Synology is a trademark of Synology Inc. All other trademarks belong to their respective owners. This is an independent project, not affiliated with or endorsed by Apple, Xerox or Synology.</p>
+</footer>
+</body>
+</html>

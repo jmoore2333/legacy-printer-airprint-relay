@@ -1,0 +1,24 @@
+# Dependabot version updates. Commit prefixes are Conventional Commit types that release-please does
+# not release on its own (ci).
+#
+# The Debian base image is not listed: Dependabot cannot update `ARG BASE_IMAGE=...` + `FROM
+# ${BASE_IMAGE}` (dependabot-core issue #2057). Instead every published image re-resolves
+# debian:trixie-slim to its current digest (publish-image.yml) and the Dockerfile upgrades the base
+# packages, and the weekly rebuild (rebuild.yml) refreshes the latest release.
+# SPDX-License-Identifier: MIT
+version: 2
+updates:
+  # Actions are pinned to full commit SHAs with a "# vX.Y.Z" comment; Dependabot updates both.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7 # let new action releases age a week before adopting them (supply-chain safety)
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      github-actions:
+        patterns: ["*"]

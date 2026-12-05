@@ -1,0 +1,19 @@
+# Attributes used by lpar-airprint to build the AirPrint (DNS-SD) TXT record.
+# SPDX-License-Identifier: MIT
+{
+  NAME "AirPrint TXT inputs"
+  OPERATION Get-Printer-Attributes
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  ATTR keyword requested-attributes document-format-supported,urf-supported,printer-uuid,color-supported,sides-supported,media-supported,printer-make-and-model
+  STATUS successful-ok
+  DISPLAY document-format-supported
+  DISPLAY urf-supported
+  DISPLAY printer-uuid
+  DISPLAY color-supported
+  DISPLAY sides-supported
+  DISPLAY media-supported
+  DISPLAY printer-make-and-model
+}

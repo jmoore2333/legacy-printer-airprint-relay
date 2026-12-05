@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-labelledby="t">
+  <title id="t">legacy-printer-airprint-relay logo: a printer sending wireless signal arcs</title>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="6">
+    <g stroke="#1e293b">
+      <path d="M34 52V28a6 6 0 0 1 6-6h32a6 6 0 0 1 6 6v24"/>
+      <path d="M34 96H20A12 12 0 0 1 8 84V64a12 12 0 0 1 12-12h72a12 12 0 0 1 12 12v20a12 12 0 0 1-12 12H78"/>
+      <path d="M24 80h64"/>
+      <path d="M34 80v30a6 6 0 0 0 6 6h32a6 6 0 0 0 6-6V80"/>
+      <path d="M45 98h22M45 107h13" stroke-width="4"/>
+    </g>
+    <g stroke="#0891b2">
+      <path d="M90 28a12 12 0 0 1 12 12"/>
+      <path d="M90 18a22 22 0 0 1 22 22"/>
+      <path d="M90 8a32 32 0 0 1 32 32"/>
+    </g>
+  </g>
+  <circle cx="90" cy="40" r="4.5" fill="#0891b2"/>
+  <circle cx="90" cy="66" r="4" fill="#0891b2"/>
+</svg>

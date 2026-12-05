@@ -1,0 +1,13 @@
+# An unauthenticated LAN client must not be able to add or modify printers.
+# SPDX-License-Identifier: MIT
+{
+  NAME "Unauthenticated CUPS-Add-Modify-Printer is refused"
+  OPERATION CUPS-Add-Modify-Printer
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $scheme://$hostname:$port/printers/e2e-intruder
+  GROUP printer-attributes-tag
+  ATTR uri device-uri socket://192.0.2.99:9100
+  STATUS successful-ok
+}

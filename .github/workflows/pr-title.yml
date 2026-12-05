@@ -1,0 +1,31 @@
+# Pull requests are squash-merged with their title as the commit message, and release-please reads
+# those messages to pick the next version and write the changelog. A title that is not a
+# Conventional Commit would silently drop the change from both, so it is checked here.
+# Make "PR title" a required status check (see the wiki page Maintainers-Release-Gate).
+# SPDX-License-Identifier: MIT
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  title:
+    name: PR title
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check that the title is a Conventional Commit
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          types='feat|fix|perf|revert|deps|docs|build|ci|test|refactor|style|chore'
+          if [[ "$TITLE" =~ ^($types)(\([A-Za-z0-9._/-]+\))?!?:\ [^[:space:]] ]]; then
+            echo "ok: $TITLE"
+          else
+            echo "::error::The title becomes the commit message on main: use a Conventional Commit," \
+              "e.g. 'fix: keep held jobs after a restart'. Types: ${types//|/, }."
+            exit 1
+          fi

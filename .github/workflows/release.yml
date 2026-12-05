@@ -1,0 +1,79 @@
+# Releases.
+#
+# On every push to main, release-please reads the Conventional Commit messages since the last release
+# and opens (or updates) a "release PR" that bumps the version in .release-please-manifest.json and
+# adds a CHANGELOG.md entry. Merging that PR makes release-please create the vX.Y.Z tag and GitHub
+# release, and this same workflow run then builds and publishes the container image:
+#   ghcr.io/<owner>/<repo>:X.Y.Z, :X.Y, :X (from 1.0.0 on) and :latest, for linux/amd64 + linux/arm64.
+#
+# Why the image is built here and not in a separate "on: release" or "on: push: tags" workflow:
+# the tag and release are created with the default GITHUB_TOKEN, and events caused by GITHUB_TOKEN
+# never start other workflows (GitHub's guard against recursive runs). Building in the same run
+# avoids needing a personal access token. For the same reason CI does not start by itself on the
+# release PR: GitHub creates the runs but holds them until a maintainer selects "Approve workflows
+# to run" on the pull request. The PR only touches CHANGELOG.md and the manifest, and every commit
+# it releases has already passed CI on main.
+#
+# So: approve the release PR's runs, wait for green, then merge it (see the wiki page
+# Maintainers-Release-Gate). If the publish job below fails or never runs, publish-release.yml
+# (Actions > Publish release image) publishes the image for the existing tag.
+#
+# One-time repository setting: Settings > Actions > General > "Allow GitHub Actions to create and
+# approve pull requests" must be enabled, or release-please cannot open its PR.
+# SPDX-License-Identifier: MIT
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release PR / tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the tag and GitHub release, push the release branch
+      issues: write # create and apply the "autorelease: pending/tagged" labels
+      pull-requests: write # open and update the release PR
+    outputs:
+      # Root-component outputs (this repository releases a single package at path ".").
+      created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }} # e.g. v1.2.3
+      version: ${{ steps.release.outputs.version }} # e.g. 1.2.3
+      major: ${{ steps.release.outputs.major }}
+    steps:
+      - name: Run release-please
+        id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  publish:
+    name: Publish image
+    needs: release
+    if: needs.release.outputs.created == 'true'
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/publish-image.yml
+    with:
+      ref: ${{ needs.release.outputs.tag }}
+      version: ${{ needs.release.outputs.version }}
+      # X.Y.Z is written once, here, and never moved again (rebuild.yml only moves X.Y, X and latest).
+      # No bare major tag while the major version is 0 (0.x has no stability promise).
+      tags: |
+        type=semver,pattern={{version}},value=${{ needs.release.outputs.tag }}
+        type=semver,pattern={{major}}.{{minor}},value=${{ needs.release.outputs.tag }}
+        type=semver,pattern={{major}},value=${{ needs.release.outputs.tag }},enable=${{ needs.release.outputs.major != '0' }}
+        type=raw,value=latest

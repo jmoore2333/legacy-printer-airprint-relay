@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and setup help
+    url: https://github.com/jmoore2333/legacy-printer-airprint-relay/discussions/categories/q-a
+    about: Ask how to set up the relay on your NAS or network, or share tips, in GitHub Discussions (Q&A).
+  - name: Report a security vulnerability
+    url: https://github.com/jmoore2333/legacy-printer-airprint-relay/security/advisories/new
+    about: Please report security problems privately, not in a public issue.
+  - name: Documentation (wiki)
+    url: https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki
+    about: Installation guides, configuration reference, troubleshooting and FAQ.

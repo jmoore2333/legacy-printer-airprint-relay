@@ -1,0 +1,15 @@
+#!/bin/sh
+# Container healthcheck: the queue accepts jobs and is not stopped, and (if enabled) avahi-daemon runs
+# and has established the AirPrint service.
+# SPDX-License-Identifier: MIT
+set -eu
+[ -r /run/lpar/env ] || exit 1
+# shellcheck source=/dev/null
+. /run/lpar/env
+ipptool -T 5 -q "ipp://127.0.0.1:$CUPS_PORT/printers/$QUEUE_NAME" \
+  /usr/local/share/lpar/ipp/healthcheck.test >/dev/null 2>&1 || exit 1
+if [ "$AVAHI_MODE" = container ]; then
+  avahi-daemon -c 2>/dev/null || exit 1
+  case "$(cat /run/lpar/mdns 2>/dev/null)" in established*) ;; *) exit 1 ;; esac
+fi
+exit 0

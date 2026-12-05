@@ -1,0 +1,155 @@
+name: Bug report
+description: The relay does not behave as documented (discovery, printing, paper size, startup errors, ...).
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem. Many issues are answered on the
+        [Troubleshooting](https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/Troubleshooting) and
+        [FAQ](https://github.com/jmoore2333/legacy-printer-airprint-relay/wiki/FAQ) wiki pages; setup questions are
+        welcome in [Discussions](https://github.com/jmoore2333/legacy-printer-airprint-relay/discussions/categories/q-a).
+
+        **This issue is public.** Before submitting, replace real IP addresses, host names, serial numbers,
+        passwords and e-mail addresses with placeholders, e.g. `192.0.2.10` for the printer and `192.0.2.20`
+        for the relay host. Logs at `LOG_LEVEL=info` or `debug` also contain document titles and user and device
+        names; replace those too. Security problems: please
+        [report them privately](https://github.com/jmoore2333/legacy-printer-airprint-relay/security/advisories/new).
+
+  - type: input
+    id: image
+    attributes:
+      label: Image tag or version
+      description: The tag you run, and ideally the first line of `docker exec <container> lpar-status`.
+      placeholder: "ghcr.io/jmoore2333/legacy-printer-airprint-relay:1.2.3"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: host-platform
+    attributes:
+      label: Host platform
+      options:
+        - Synology DSM (Portainer)
+        - Synology DSM (Container Manager)
+        - Linux with Docker Compose
+        - Raspberry Pi OS
+        - Unraid
+        - TrueNAS SCALE
+        - QNAP Container Station
+        - Proxmox (VM or LXC)
+        - macOS (Docker Desktop or apple/container)
+        - Windows (Docker Desktop / WSL2)
+        - Other (describe below)
+    validations:
+      required: true
+
+  - type: input
+    id: host-details
+    attributes:
+      label: Host details
+      description: CPU architecture, OS / DSM version, Docker version.
+      placeholder: "x86_64, DSM 7.2.2, Docker 24.0"
+    validations:
+      required: false
+
+  - type: dropdown
+    id: networking
+    attributes:
+      label: Container networking
+      options:
+        - Host network (as in compose.yaml)
+        - macvlan / ipvlan
+        - Bridge network with published ports
+        - Other / not sure
+    validations:
+      required: true
+
+  - type: input
+    id: printer-model
+    attributes:
+      label: Printer model
+      placeholder: "Xerox DocuPrint N17b"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: uri-scheme
+    attributes:
+      label: PRINTER_URI scheme
+      description: Only the scheme, please. Do not paste the printer's address.
+      options:
+        - "socket:// (raw / JetDirect, usually port 9100)"
+        - "lpd://"
+        - "ipp://"
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: driver
+    attributes:
+      label: Profile or driver
+      description: PRINTER_PROFILE, or PPD_FILE / PPD_MODEL if you use one.
+      placeholder: "PRINTER_PROFILE=generic-postscript"
+    validations:
+      required: false
+
+  - type: textarea
+    id: clients
+    attributes:
+      label: Client devices
+      description: Which devices you print from, with OS versions, and which of them show the problem.
+      placeholder: |
+        iPhone, iOS 26.0: printer not listed
+        MacBook, macOS 26.0: prints fine
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the steps to reproduce.
+    validations:
+      required: true
+
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuration (redacted)
+      description: Your environment variables or compose file. Remove passwords and replace addresses.
+      render: shell
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Container logs (redacted)
+      description: "`docker logs <container>`. For more detail, restart with `LOG_LEVEL=debug` first."
+      render: text
+    validations:
+      required: false
+
+  - type: textarea
+    id: lpar-status
+    attributes:
+      label: lpar-status output (redacted)
+      description: "`docker exec <container> lpar-status`"
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: >-
+            I removed or replaced private IP addresses, host names, serial numbers, passwords, e-mail addresses,
+            document names and user/device names.
+          required: true
+        - label: I searched existing issues and read the Troubleshooting page.
+          required: true

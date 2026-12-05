@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  legacy-printer-airprint-relay: advertise a relay running in Apple's `container` (AVAHI_MODE=off) as an
+  AirPrint-compatible printer, using the Mac's own Bonjour (mDNSResponder). EXPERIMENTAL, untested.
+
+  Install (see README.md in this folder for the full steps):
+    cp io.github.jmoore2333.lpar-advertise.plist ~/Library/LaunchAgents/
+    # edit the values marked EDIT below, then:
+    plutil -lint ~/Library/LaunchAgents/io.github.jmoore2333.lpar-advertise.plist
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.github.jmoore2333.lpar-advertise.plist
+  Remove:
+    launchctl bootout gui/$(id -u)/io.github.jmoore2333.lpar-advertise
+    rm ~/Library/LaunchAgents/io.github.jmoore2333.lpar-advertise.plist
+
+  It runs:  dns-sd -P <name> _ipp._tcp,_universal local <port> <proxy-host>.local <mac-ip> <TXT key=value ...>
+  The values below match the generic-postscript profile with PAPER_SIZE=Letter, DUPLEX=false, COLOR=false and
+  QUEUE_NAME=legacy-printer. Compare them with `container exec airprint-relay lpar-status` and adjust.
+  SPDX-License-Identifier: MIT
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>io.github.jmoore2333.lpar-advertise</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/dns-sd</string>
+    <string>-P</string>
+    <!-- EDIT: the printer name shown on iPhone, iPad and Mac (AIRPRINT_NAME). -->
+    <string>Legacy Printer</string>
+    <!-- _ipp._tcp with the _universal subtype that iOS looks for. Keep as is. -->
+    <string>_ipp._tcp,_universal</string>
+    <string>local</string>
+    <!-- EDIT: the port published on the Mac (same as CUPS_PORT in the container). -->
+    <string>8631</string>
+    <!-- EDIT: a NEW host name just for this advertisement (not the Mac's own name). -->
+    <string>airprint-relay.local</string>
+    <!-- EDIT: the Mac's LAN IPv4 address (reserve it in your router's DHCP settings). -->
+    <string>192.0.2.20</string>
+    <!-- TXT record. rp must be printers/<QUEUE_NAME>. -->
+    <string>txtvers=1</string>
+    <string>qtotal=1</string>
+    <string>rp=printers/legacy-printer</string>
+    <string>ty=Generic PostScript Printer (AirPrint relay)</string>
+    <string>product=(Generic PostScript Printer)</string>
+    <string>pdl=application/pdf,image/urf,application/postscript,image/jpeg,image/png,image/pwg-raster,text/plain,application/octet-stream</string>
+    <!-- EDIT: urf-supported from lpar-status, comma-separated (DM1 appears when duplex is enabled). -->
+    <string>URF=V1.4,CP1,W8,PQ4,RS600,FN3</string>
+    <!-- EDIT: T if lpar-status shows color-supported = true. -->
+    <string>Color=F</string>
+    <!-- EDIT: T if lpar-status lists two-sided-long-edge in sides-supported. -->
+    <string>Duplex=F</string>
+    <!-- legal-A4 when Legal or A4 is offered, otherwise <legal-A4. -->
+    <string>PaperMax=&lt;legal-A4</string>
+    <string>kind=document</string>
+    <string>priority=0</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <!-- dns-sd keeps the advertisement only while it runs; launchd restarts it if it exits. -->
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/tmp/lpar-advertise.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/lpar-advertise.log</string>
+</dict>
+</plist>

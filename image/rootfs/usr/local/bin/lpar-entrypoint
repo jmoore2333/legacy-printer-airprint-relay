@@ -1,0 +1,567 @@
+#!/bin/sh
+# legacy-printer-airprint-relay container entrypoint.
+# Resolves configuration from the environment, renders CUPS/Avahi config, provisions the print
+# queue idempotently, advertises it for AirPrint and supervises cupsd + avahi-daemon.
+# Never enable xtrace here: the admin password passes through this script.
+# SPDX-License-Identifier: MIT
+set -eu
+# shellcheck source=image/rootfs/usr/local/lib/lpar/common.sh
+. /usr/local/lib/lpar/common.sh
+
+# ---------------------------------------------------------------------------------------------
+# 1. Resolve configuration (explicit env > PRINTER_PROFILE > defaults) and validate it.
+# ---------------------------------------------------------------------------------------------
+if [ -n "${PRINTER_PROFILE:-}" ]; then
+  load_profile "$PRINTER_PROFILE"
+fi
+# From here until cupsd.conf is rendered, comma-separated settings are split into words. Without
+# this, the shell would first expand a '*' in one of them into the names of files in the working
+# directory, and the checks below would never see what was actually set.
+set -f
+
+: "${PRINTER_URI:=}"
+: "${QUEUE_NAME:=legacy-printer}"
+: "${PRINTER_INFO:=Legacy Printer}"
+: "${PRINTER_LOCATION:=}"
+: "${AIRPRINT_NAME:=$PRINTER_INFO}"
+: "${PPD_FILE:=}"
+: "${PPD_MODEL:=}"
+: "${MODEL_NAME:=Generic PostScript Printer}"
+: "${MANUFACTURER:=Generic}"
+: "${LANGUAGE_LEVEL:=2}"
+: "${RESOLUTION:=600}"
+: "${PAPER_SIZE:=Letter}"
+: "${EXTRA_PAPER_SIZES:=}"
+: "${PAGE_MARGIN:=12}"
+: "${MAX_JOB_TIME:=0}"
+: "${JOB_RETRY_LIMIT:=5}"
+: "${JOB_RETRY_INTERVAL:=300}"
+: "${CUPS_PORT:=631}"
+: "${CUPS_ADMIN_USER:=admin}"
+: "${CUPS_SERVER_ALIAS:=}"
+: "${ALLOWED_NETWORKS:=}"
+: "${LOG_LEVEL:=warn}"
+: "${SELFCHECK:=strict}"
+: "${AVAHI_MODE:=container}"
+: "${AVAHI_HOSTNAME:=}"
+: "${AVAHI_INTERFACES:=auto}"
+: "${AVAHI_DENY_INTERFACES:=}"
+: "${ALLOWED_INTERFACES:=auto}"
+COLOR=$(bool COLOR "${COLOR:-false}")
+DUPLEX=$(bool DUPLEX "${DUPLEX:-false}")
+WEB_INTERFACE=$(bool WEB_INTERFACE "${WEB_INTERFACE:-true}")
+AVAHI_IPV6=$(bool AVAHI_IPV6 "${AVAHI_IPV6:-true}")
+PRUNE_QUEUES=$(bool PRUNE_QUEUES "${PRUNE_QUEUES:-false}")
+
+[ -n "$PRINTER_URI" ] || die "PRINTER_URI is required, e.g. socket://192.0.2.10:9100 (see docs: Configuration-Reference)"
+case "$PRINTER_URI" in
+  *://*) ;;
+  # The value is not echoed: a URI may carry a user name and password.
+  *) die "PRINTER_URI is not a URI (expected scheme://host..., e.g. socket://192.0.2.10:9100)" ;;
+esac
+# A user name and password may come before the host (ipp://user:password@host/...), and that is
+# the only place for an '@'. cupsd splits the URI at the first '@' or '/', so a raw '@' or '/' in a
+# password makes it read the wrong host, and lpadmin's complaint would quote the rest of the
+# password. Such a URI is refused here, before anything can print it.
+uri_rest=${PRINTER_URI#*://}
+case "${uri_rest%%/*}" in
+  *@*@*) die "PRINTER_URI has more than one '@' before the host; in a user name or password, write '@' as %40" ;;
+esac
+case "$uri_rest" in
+  */*@*) die "PRINTER_URI has an '@' after the host part; write '@' as %40 there, and '/' in a user name or password as %2F" ;;
+esac
+case "$PRINTER_URI" in
+  socket://*\?*)
+    # cupsd rejects socket://host:9100?opt (no slash before '?') as a bad device URI. LPD options
+    # follow the queue name directly (lpd://host/queue?format=l), so this rule is for socket only.
+    case "$PRINTER_URI" in */\?*) ;; *) die "PRINTER_URI options need a '/' before '?', e.g. socket://host:9100/?snmp=false" ;; esac
+    ;;
+esac
+case "$QUEUE_NAME" in
+  '' | *[!A-Za-z0-9_-]*) die "QUEUE_NAME may only contain letters, digits, '-' and '_' (got '$QUEUE_NAME')" ;;
+esac
+[ ${#QUEUE_NAME} -le 127 ] || die "QUEUE_NAME is too long"
+# DNS-SD instance names are at most 63 bytes; Avahi silently drops a longer service.
+[ "$(printf '%s' "$AIRPRINT_NAME" | wc -c)" -le 63 ] ||
+  die "AIRPRINT_NAME (or PRINTER_INFO, its default) must be at most 63 bytes for Bonjour (got '$AIRPRINT_NAME')"
+case "$AIRPRINT_NAME" in *[[:cntrl:]]*) die "AIRPRINT_NAME must not contain control characters" ;; esac
+# MODEL_NAME/MANUFACTURER end up in the PPD's *ModelName, which allows only these characters.
+for v in MODEL_NAME MANUFACTURER; do
+  eval "val=\$$v"
+  # shellcheck disable=SC2154 # assigned by the eval above
+  case "$val" in
+    '') die "$v must not be empty" ;;
+    *[!-A-Za-z0-9\ ./+]*) die "$v may only contain letters, digits, spaces and . / + - (got '$val')" ;;
+  esac
+done
+
+paper_info "$PAPER_SIZE" >/dev/null || die "PAPER_SIZE '$PAPER_SIZE' is not supported (use one of: $SUPPORTED_PAPER; names are case-sensitive)"
+PAPER_SIZES=$PAPER_SIZE
+for s in $(printf '%s' "$EXTRA_PAPER_SIZES" | tr ',' ' '); do
+  paper_info "$s" >/dev/null || die "EXTRA_PAPER_SIZES entry '$s' is not supported (use: $SUPPORTED_PAPER)"
+  case " $PAPER_SIZES " in *" $s "*) ;; *) PAPER_SIZES="$PAPER_SIZES $s" ;; esac
+done
+
+for v in MAX_JOB_TIME JOB_RETRY_LIMIT JOB_RETRY_INTERVAL CUPS_PORT PAGE_MARGIN RESOLUTION; do
+  eval "val=\$$v"
+  # shellcheck disable=SC2154 # assigned by the eval above
+  is_uint "$val" || die "$v must be a whole number (got '$val')"
+  [ ${#val} -le 9 ] || die "$v is too large (got '$val')"
+done
+[ "$RESOLUTION" -ge 1 ] || die "RESOLUTION must be at least 1 (dots per inch, e.g. 600)"
+for s in $PAPER_SIZES; do
+  # shellcheck disable=SC2046 # paper_info prints "width height name"
+  set -- $(paper_info "$s")
+  [ $((PAGE_MARGIN * 2)) -lt "$1" ] && [ $((PAGE_MARGIN * 2)) -lt "$2" ] ||
+    die "PAGE_MARGIN $PAGE_MARGIN leaves no printable area on $s (the page is $1 x $2 points)"
+done
+[ "$CUPS_PORT" -ge 1 ] && [ "$CUPS_PORT" -le 65535 ] || die "CUPS_PORT out of range"
+case "$LANGUAGE_LEVEL" in 2 | 3) ;; *) die "LANGUAGE_LEVEL must be 2 or 3" ;; esac
+case "$LOG_LEVEL" in none | emerg | alert | crit | error | warn | notice | info | debug | debug2) ;; *) die "LOG_LEVEL '$LOG_LEVEL' is not a cupsd LogLevel" ;; esac
+case "$AVAHI_MODE" in container | off) ;; *) die "AVAHI_MODE must be 'container' or 'off'" ;; esac
+case "$SELFCHECK" in strict | warn) ;; *) die "SELFCHECK must be 'strict' or 'warn' (got '$SELFCHECK')" ;; esac
+if [ -n "$PPD_FILE" ] && [ -n "$PPD_MODEL" ]; then
+  die "set only one of PPD_FILE or PPD_MODEL"
+fi
+if [ -n "$PPD_FILE" ] && { [ ! -f "$PPD_FILE" ] || [ ! -r "$PPD_FILE" ]; }; then
+  die "PPD_FILE '$PPD_FILE' is not a readable file inside the container (did you mount it?)"
+fi
+
+# Admin password: optional. Without one, remote administration is disabled entirely.
+ADMIN_PASSWORD=
+if [ -n "${CUPS_ADMIN_PASSWORD_FILE:-}" ]; then
+  [ -f "$CUPS_ADMIN_PASSWORD_FILE" ] && [ -r "$CUPS_ADMIN_PASSWORD_FILE" ] ||
+    die "CUPS_ADMIN_PASSWORD_FILE is not a readable file"
+  # The first line is the password. A file saved with Windows line endings ends it in a carriage
+  # return, which is dropped.
+  ADMIN_PASSWORD=$(head -n 1 "$CUPS_ADMIN_PASSWORD_FILE" | tr -d '\r')
+elif [ -n "${CUPS_ADMIN_PASSWORD:-}" ]; then
+  ADMIN_PASSWORD=$CUPS_ADMIN_PASSWORD
+fi
+unset CUPS_ADMIN_PASSWORD
+ADMIN_ENABLED=false
+if [ -n "$ADMIN_PASSWORD" ]; then
+  # chpasswd reads "user:password" lines, so a line break in the password would begin a second
+  # record, and chpasswd's complaint about that record quotes part of it. Never echo the value.
+  case "$ADMIN_PASSWORD" in
+    *[[:cntrl:]]*) die "CUPS_ADMIN_PASSWORD must not contain line breaks or other control characters" ;;
+  esac
+  case "$(printf '%s' "$ADMIN_PASSWORD" | tr '[:upper:]' '[:lower:]')" in
+    change-me | changeme | admin | password | cups | printer)
+      die "CUPS_ADMIN_PASSWORD is a well-known default; choose a real password or leave it unset" ;;
+  esac
+  [ ${#ADMIN_PASSWORD} -ge 8 ] || die "CUPS_ADMIN_PASSWORD must be at least 8 characters"
+  case "$CUPS_ADMIN_USER" in '' | root | [!a-z]* | *[!a-z0-9_-]*) die "CUPS_ADMIN_USER must be a simple lowercase user name (not root)" ;; esac
+  # Never hand lpadmin rights to an account the image already uses (lp runs the print filters).
+  if id -u "$CUPS_ADMIN_USER" >/dev/null 2>&1 &&
+    [ "$(getent passwd "$CUPS_ADMIN_USER" | cut -d: -f5)" != "$LPAR_ADMIN_GECOS" ]; then
+    die "CUPS_ADMIN_USER '$CUPS_ADMIN_USER' is an existing system account; choose another name (e.g. admin)"
+  fi
+  ADMIN_ENABLED=true
+fi
+
+# mDNS interface: by default only the interface holding the default route. On hosts with many
+# Docker/VM bridges (or an mDNS repeater such as Home Assistant's), announcing everywhere makes Avahi
+# hear its own records and loop on "host name conflict".
+ROUTE_IF=$(default_route_if)
+avahi_list= # interfaces named explicitly in AVAHI_INTERFACES
+case "$AVAHI_INTERFACES" in
+  auto)
+    if [ -z "$ROUTE_IF" ]; then
+      warn "could not detect the default-route interface; announcing on all interfaces"
+      AVAHI_INTERFACES=
+    elif is_point_to_point "$ROUTE_IF"; then
+      warn "default route is via point-to-point interface $ROUTE_IF (a VPN?); announcing on all interfaces. Set AVAHI_INTERFACES to your LAN interface"
+      AVAHI_INTERFACES=
+    else
+      AVAHI_INTERFACES=$ROUTE_IF
+    fi
+    ;;
+  all) AVAHI_INTERFACES= ;;
+  *[!A-Za-z0-9_.,@:-]*) die "AVAHI_INTERFACES '$AVAHI_INTERFACES' is not a comma-separated interface list (or auto/all)" ;;
+  *) avahi_list=$(printf '%s' "$AVAHI_INTERFACES" | tr ',' ' ') ;;
+esac
+case "$AVAHI_DENY_INTERFACES" in
+  *[!A-Za-z0-9_.,@:-]*) die "AVAHI_DENY_INTERFACES '$AVAHI_DENY_INTERFACES' is not a comma-separated interface list" ;;
+esac
+# Avahi accepts a single DNS label only, and refuses to start on anything else.
+if [ -n "$AVAHI_HOSTNAME" ]; then
+  case "$AVAHI_HOSTNAME" in
+    *.local | *.local.) die "AVAHI_HOSTNAME is a bare host name without '.local' (e.g. nas-airprint, not nas-airprint.local)" ;;
+    *[!A-Za-z0-9-]* | -* | *-) die "AVAHI_HOSTNAME must be a host name of letters, digits and '-' (e.g. nas-airprint; got '$AVAHI_HOSTNAME'). The name shown on iPhones is AIRPRINT_NAME" ;;
+  esac
+  [ ${#AVAHI_HOSTNAME} -le 63 ] || die "AVAHI_HOSTNAME must be at most 63 characters"
+fi
+
+# Who may print: by default the interfaces the printer is announced on (AVAHI_INTERFACES, i.e. the
+# default-route interface unless set). CUPS' @LOCAL would also admit every Docker/VM bridge and overlay
+# network on a host-networked NAS.
+allow_ifs=
+case "$ALLOWED_INTERFACES" in
+  auto)
+    if [ -n "$avahi_list" ]; then
+      allow_ifs=$avahi_list
+    elif [ -z "$ROUTE_IF" ]; then
+      warn "could not detect the default-route interface; allowing clients from all local subnets"
+    elif is_point_to_point "$ROUTE_IF"; then
+      warn "default route is via point-to-point interface $ROUTE_IF (a VPN?); allowing clients from all local subnets. Set ALLOWED_INTERFACES to your LAN interface"
+    else
+      allow_ifs=$ROUTE_IF
+    fi
+    ;;
+  all) ;;
+  *[!A-Za-z0-9_.,@:-]*) die "ALLOWED_INTERFACES '$ALLOWED_INTERFACES' is not a comma-separated interface list (or auto/all)" ;;
+  *) allow_ifs=$(printf '%s' "$ALLOWED_INTERFACES" | tr ',' ' ') ;;
+esac
+for i in $allow_ifs; do
+  [ -e "/sys/class/net/$i" ] || warn "no network interface named '$i' here; clients on it can't print (ALLOWED_INTERFACES/AVAHI_INTERFACES)"
+done
+
+# Runtime summary for healthcheck/lpar-status (no secrets).
+mkdir -p /run/lpar "$LPAR_STATE_DIR"
+{
+  echo "QUEUE_NAME='$QUEUE_NAME'"
+  echo "CUPS_PORT='$CUPS_PORT'"
+  echo "AVAHI_MODE='$AVAHI_MODE'"
+  echo "PAPER_SIZE='$PAPER_SIZE'"
+  echo "PAPER_SIZES='$PAPER_SIZES'"
+  echo "DUPLEX='$DUPLEX'"
+  echo "COLOR='$COLOR'"
+} >"$LPAR_RUNTIME_ENV"
+
+# ---------------------------------------------------------------------------------------------
+# 2. Prepare state: seed /etc/cups (works for named volumes and empty bind mounts), spool perms.
+# ---------------------------------------------------------------------------------------------
+cp -an "$LPAR_SHARE/cups-skel/." /etc/cups/
+mkdir -p /etc/cups/ppd /etc/cups/ssl /var/spool/cups/tmp /var/cache/cups /run/cups
+chown root:lp /var/spool/cups /var/spool/cups/tmp /etc/cups/ppd
+chmod 0710 /var/spool/cups
+chmod 1770 /var/spool/cups/tmp
+chmod 0755 /etc/cups/ppd
+printf '%s\n' "$(printf '%s' "$PAPER_SIZE" | tr '[:upper:]' '[:lower:]')" >/etc/papersize
+
+# ---------------------------------------------------------------------------------------------
+# 3. Render cupsd.conf / cups-files.conf every start (the template is authoritative).
+# ---------------------------------------------------------------------------------------------
+allow_lines="  Allow localhost"
+if [ -n "$allow_ifs" ]; then
+  for i in $allow_ifs; do
+    allow_lines="$allow_lines
+  Allow @IF($i)"
+  done
+  access="localhost + subnets of $(printf '%s' "$allow_ifs" | tr ' ' ',')"
+else
+  allow_lines="$allow_lines
+  Allow @LOCAL"
+  access="localhost + all local subnets (@LOCAL)"
+fi
+for net in $(printf '%s' "$ALLOWED_NETWORKS" | tr ',' ' '); do
+  # Each entry is checked in full: cupsd reads what it cannot parse as an address in its own way
+  # (a bare "10" is a whole /8 network to it), and the "/0" guard below must not have a way around it.
+  addr=${net%%/*}
+  allow=$net
+  case "$addr" in
+    *:*)
+      is_ipv6 "$addr" || die "ALLOWED_NETWORKS entry '$net' is not an address or CIDR"
+      max=128
+      # cupsd wants an IPv6 address in brackets, and refuses to start on a bare one.
+      case "$net" in */*) allow="[$addr]/${net#*/}" ;; *) allow="[$addr]" ;; esac
+      ;;
+    *)
+      is_ipv4 "$addr" || die "ALLOWED_NETWORKS entry '$net' is not an address or CIDR"
+      max=32
+      ;;
+  esac
+  case "$net" in
+    */*)
+      prefix=${net#*/}
+      case "$prefix" in
+        *.*) die "ALLOWED_NETWORKS entry '$net' uses a dotted netmask; write a prefix length instead, e.g. 192.0.2.0/24" ;;
+      esac
+      is_uint "$prefix" && [ ${#prefix} -le 3 ] && [ "$prefix" -le "$max" ] ||
+        die "ALLOWED_NETWORKS entry '$net' has an invalid prefix length (1-$max)"
+      [ "$prefix" -gt 0 ] || die "ALLOWED_NETWORKS entry '$net' would allow every address; list your LAN subnets instead"
+      ;;
+  esac
+  allow_lines="$allow_lines
+  Allow $allow"
+  access="$access + $net"
+done
+if [ "$ADMIN_ENABLED" = true ]; then
+  # Basic auth must never cross the LAN in clear text: admin pages require TLS (cupsd creates a
+  # self-signed certificate in /etc/cups/ssl on first use). Printing itself stays plain IPP.
+  admin_allow="$allow_lines
+  Encryption Required"
+else
+  admin_allow="  Allow localhost"
+fi
+server_alias=
+for a in $(printf '%s' "$CUPS_SERVER_ALIAS" | tr ',' ' '); do
+  case "$a" in '*') die "CUPS_SERVER_ALIAS='*' is not allowed (DNS-rebinding risk); list explicit names" ;; *[!A-Za-z0-9.-]*) die "bad CUPS_SERVER_ALIAS entry '$a'" ;; esac
+  server_alias="${server_alias}ServerAlias $a
+"
+done
+set +f
+
+cat >/etc/cups/cupsd.conf <<EOF
+# Rendered by legacy-printer-airprint-relay at container start. Edits are overwritten;
+# change the container environment instead (see docs: Configuration-Reference).
+LogLevel $LOG_LEVEL
+MaxLogSize 1m
+PageLogFormat
+ErrorPolicy retry-job
+MaxJobTime $MAX_JOB_TIME
+JobRetryLimit $JOB_RETRY_LIMIT
+JobRetryInterval $JOB_RETRY_INTERVAL
+PreserveJobFiles No
+PreserveJobHistory Yes
+Port $CUPS_PORT
+Listen /run/cups/cups.sock
+${server_alias}Browsing No
+BrowseLocalProtocols none
+DefaultShared Yes
+WebInterface $( [ "$WEB_INTERFACE" = true ] && echo Yes || echo No)
+DefaultAuthType Basic
+DefaultEncryption Required
+DirtyCleanInterval 0
+MaxRequestSize 200m
+MaxJobsPerPrinter 100
+DefaultPaperSize $PAPER_SIZE
+ReadyPaperSizes $(printf '%s' "$PAPER_SIZES" | tr ' ' ',')
+
+<Location />
+  Order allow,deny
+$allow_lines
+</Location>
+<Location /admin>
+  AuthType Default
+  Require user @SYSTEM
+  Order allow,deny
+$admin_allow
+</Location>
+<Location /admin/conf>
+  AuthType Default
+  Require user @SYSTEM
+  Order allow,deny
+$admin_allow
+</Location>
+<Location /admin/log>
+  AuthType Default
+  Require user @SYSTEM
+  Order allow,deny
+$admin_allow
+</Location>
+
+<Policy default>
+  JobPrivateAccess default
+  JobPrivateValues default
+  SubscriptionPrivateAccess default
+  SubscriptionPrivateValues default
+  <Limit Create-Job Print-Job Print-URI Validate-Job>
+    Order deny,allow
+  </Limit>
+  <Limit Send-Document Send-URI Hold-Job Release-Job Restart-Job Purge-Jobs Set-Job-Attributes Create-Job-Subscription Renew-Subscription Cancel-Subscription Get-Notifications Reprocess-Job Cancel-Current-Job Suspend-Current-Job Resume-Job Cancel-My-Jobs Close-Job CUPS-Move-Job>
+    Require user @OWNER @SYSTEM
+    Order deny,allow
+  </Limit>
+  <Limit CUPS-Get-Document>
+    AuthType Default
+    Require user @OWNER @SYSTEM
+    Order deny,allow
+  </Limit>
+  <Limit CUPS-Add-Modify-Printer CUPS-Delete-Printer CUPS-Add-Modify-Class CUPS-Delete-Class CUPS-Set-Default CUPS-Get-Devices>
+    AuthType Default
+    Require user @SYSTEM
+    Order deny,allow
+  </Limit>
+  <Limit Pause-Printer Resume-Printer Enable-Printer Disable-Printer Pause-Printer-After-Current-Job Hold-New-Jobs Release-Held-New-Jobs Deactivate-Printer Activate-Printer Restart-Printer Shutdown-Printer Startup-Printer Promote-Job Schedule-Job-After Cancel-Jobs CUPS-Accept-Jobs CUPS-Reject-Jobs>
+    AuthType Default
+    Require user @SYSTEM
+    Order deny,allow
+  </Limit>
+  <Limit Cancel-Job CUPS-Authenticate-Job>
+    Require user @OWNER @SYSTEM
+    Order deny,allow
+  </Limit>
+  <Limit All>
+    Order deny,allow
+  </Limit>
+</Policy>
+EOF
+
+cat >/etc/cups/cups-files.conf <<'EOF'
+# Rendered by legacy-printer-airprint-relay at container start. Edits are overwritten.
+SystemGroup root lpadmin
+ErrorLog stderr
+AccessLog /var/log/cups/access_log
+PageLog /var/log/cups/page_log
+EOF
+
+# ---------------------------------------------------------------------------------------------
+# 4. Admin account (only when a password is configured). The password never touches argv/logs.
+# ---------------------------------------------------------------------------------------------
+if [ "$ADMIN_ENABLED" = true ]; then
+  if ! id -u "$CUPS_ADMIN_USER" >/dev/null 2>&1; then
+    useradd --system --no-create-home --shell /usr/sbin/nologin --comment "$LPAR_ADMIN_GECOS" \
+      --groups lpadmin "$CUPS_ADMIN_USER"
+  else
+    usermod -a -G lpadmin "$CUPS_ADMIN_USER"
+  fi
+  # chpasswd's own messages are dropped: they can quote its input.
+  printf '%s:%s\n' "$CUPS_ADMIN_USER" "$ADMIN_PASSWORD" | chpasswd 2>/dev/null ||
+    die "could not set the password for '$CUPS_ADMIN_USER' (chpasswd refused it)"
+  log "remote administration enabled for user '$CUPS_ADMIN_USER' (LAN only, HTTPS: https://<host>:$CUPS_PORT/admin)"
+else
+  log "no CUPS_ADMIN_PASSWORD set: remote administration disabled (configure via environment)"
+fi
+ADMIN_PASSWORD=
+
+# ---------------------------------------------------------------------------------------------
+# 5. Start cupsd, provision the queue, advertise it, then supervise.
+# ---------------------------------------------------------------------------------------------
+CUPSD_PID=
+AVAHI_PID=
+AVAHI_STARTED_AT=0
+AVAHI_FAILURES=0
+DBUS_STARTED=false
+
+stop_services() {
+  [ -n "$AVAHI_PID" ] && avahi-daemon -k 2>/dev/null || true
+  [ -n "$CUPSD_PID" ] && kill -TERM "$CUPSD_PID" 2>/dev/null || true
+  [ -n "$CUPSD_PID" ] && wait "$CUPSD_PID" 2>/dev/null || true
+  [ "$DBUS_STARTED" = true ] && kill -TERM "$(cat /run/dbus/pid 2>/dev/null)" 2>/dev/null || true
+}
+# shellcheck disable=SC2329 # invoked via trap
+shutdown() {
+  log "stopping"
+  stop_services
+  exit 0
+}
+trap shutdown TERM INT
+
+start_dbus() {
+  mkdir -p /run/dbus
+  rm -f /run/dbus/pid
+  dbus-daemon --system --fork && DBUS_STARTED=true
+}
+dbus_running() {
+  pid=$(cat /run/dbus/pid 2>/dev/null) && [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+# Copy avahi-daemon's messages to the container log and record in $LPAR_MDNS_STATE whether the
+# AirPrint service is established, and under which name (read by lpar-healthcheck and lpar-status).
+avahi_watch() {
+  conflicts=0 looping=false
+  while IFS= read -r line; do
+    printf '%s\n' "$line" >&2
+    case "$line" in
+      'Service "'*'" ('*') successfully established.'*)
+        name=${line#Service \"}
+        name=${name%%\" (*}
+        [ "$looping" = true ] || printf 'established %s\n' "$name" >"$LPAR_MDNS_STATE"
+        [ "$name" = "$AIRPRINT_NAME" ] ||
+          warn "advertised as '$name' because another device on the network already uses '$AIRPRINT_NAME' (e.g. an old relay). Stop it, then restart this container; or set a unique AIRPRINT_NAME"
+        ;;
+      'Host name conflict, retrying with'*)
+        conflicts=$((conflicts + 1))
+        if [ "$conflicts" -eq 5 ]; then
+          looping=true
+          printf 'conflict-loop\n' >"$LPAR_MDNS_STATE"
+          if [ -n "$AVAHI_HOSTNAME" ]; then
+            warn "Avahi keeps renaming the host name '$AVAHI_HOSTNAME'. Leave AVAHI_HOSTNAME empty so the relay shares the host's own name (identical records are not a conflict); see docs: Troubleshooting"
+          else
+            warn "Avahi keeps renaming the host because it hears its own announcements (several interfaces, or an mDNS repeater). Set AVAHI_INTERFACES to your LAN interface (see docs: Troubleshooting)"
+          fi
+        fi
+        ;;
+      'Failed to add service '*)
+        printf 'failed %s\n' "$line" >"$LPAR_MDNS_STATE"
+        ;;
+    esac
+  done
+}
+
+start_avahi() {
+  rm -f /run/avahi-daemon/pid "$LPAR_MDNS_STATE"
+  dbus_running || start_dbus
+  avahi-daemon --no-chroot --no-rlimits 2>&1 | avahi_watch &
+  AVAHI_PID=$! # the log reader; it ends when avahi-daemon exits
+  AVAHI_STARTED_AT=$(date +%s)
+}
+
+rm -f "$CUPSD_SOCKET"
+# With host networking, another print server on the host (e.g. Synology DSM's own CUPS) may already
+# own the port; cupsd would then silently listen on IPv6 only and clients would reach the wrong server.
+port_status=0
+port_in_use "$CUPS_PORT" || port_status=$?
+case "$port_status" in
+  0) die "TCP port $CUPS_PORT is already in use on this host (on Synology usually DSM's own CUPS service). Stop that service or set CUPS_PORT to a free port (see docs: Troubleshooting)" ;;
+  2) warn "could not check whether TCP port $CUPS_PORT is free (no /proc/net/tcp)" ;;
+esac
+/usr/sbin/cupsd -f &
+CUPSD_PID=$!
+wait_for_cupsd "$CUPSD_PID" 30 || die "cupsd did not start (see its messages above; often an invalid setting)"
+
+# Every CUPS tool below talks to this relay's cupsd only, never to another server on the host.
+CUPS_SERVER=$CUPSD_SOCKET
+export CUPS_SERVER QUEUE_NAME PRINTER_URI PRINTER_INFO PRINTER_LOCATION PPD_FILE PPD_MODEL MODEL_NAME \
+  MANUFACTURER LANGUAGE_LEVEL RESOLUTION PAPER_SIZE PAPER_SIZES PAGE_MARGIN COLOR DUPLEX PRUNE_QUEUES \
+  CUPS_PORT AIRPRINT_NAME AVAHI_HOSTNAME SELFCHECK
+/usr/local/bin/lpar-provision
+/usr/local/bin/lpar-selfcheck
+
+if [ "$AVAHI_MODE" = container ]; then
+  /usr/local/bin/lpar-airprint
+  {
+    echo "[server]"
+    [ -n "$AVAHI_HOSTNAME" ] && echo "host-name=$AVAHI_HOSTNAME"
+    echo "use-ipv4=yes"
+    echo "use-ipv6=$( [ "$AVAHI_IPV6" = true ] && echo yes || echo no)"
+    [ -n "$AVAHI_INTERFACES" ] && echo "allow-interfaces=$AVAHI_INTERFACES"
+    [ -n "$AVAHI_DENY_INTERFACES" ] && echo "deny-interfaces=$AVAHI_DENY_INTERFACES"
+    echo "ratelimit-interval-usec=1000000"
+    echo "ratelimit-burst=1000"
+    echo "enable-dbus=yes"
+    echo "[wide-area]"
+    echo "enable-wide-area=no"
+    echo "[publish]"
+    echo "publish-hinfo=no"
+    echo "publish-workstation=no"
+    echo "[reflector]"
+    echo "enable-reflector=no"
+    echo "[rlimits]"
+  } >/etc/avahi/avahi-daemon.conf
+  start_avahi
+  mdns="mDNS container on ${AVAHI_INTERFACES:-all interfaces}"
+else
+  rm -f /etc/avahi/services/lpar-*.service
+  log "AVAHI_MODE=off: not advertising over mDNS (advertise the queue another way, see docs)"
+  mdns="mDNS off"
+fi
+
+log "print access: $access"
+log "ready: queue '$QUEUE_NAME' -> $(printf '%s' "$PRINTER_URI" | mask_uri_credentials), paper $PAPER_SIZES, duplex $DUPLEX, port $CUPS_PORT, $mdns"
+
+# Supervise: if cupsd exits, the container exits (so the restart policy can act). avahi-daemon is
+# restarted when it dies, unless it keeps failing right after start (then the container exits too).
+while kill -0 "$CUPSD_PID" 2>/dev/null; do
+  if [ -n "$AVAHI_PID" ] && ! kill -0 "$AVAHI_PID" 2>/dev/null; then
+    wait "$AVAHI_PID" 2>/dev/null || true
+    if [ $(($(date +%s) - AVAHI_STARTED_AT)) -lt 60 ]; then
+      AVAHI_FAILURES=$((AVAHI_FAILURES + 1))
+    else
+      AVAHI_FAILURES=1
+    fi
+    if [ "$AVAHI_FAILURES" -ge 5 ]; then
+      AVAHI_PID=
+      stop_services
+      die "avahi-daemon keeps exiting right after it starts (see its messages above)"
+    fi
+    warn "avahi-daemon exited; restarting it"
+    start_avahi
+  fi
+  sleep 5 &
+  wait $! || true
+done
+wait "$CUPSD_PID" || status=$?
+die "cupsd exited unexpectedly (status ${status:-0})"

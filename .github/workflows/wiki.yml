@@ -1,0 +1,59 @@
+# Publish docs/wiki/ to the GitHub wiki. docs/wiki/ is the source of truth: the wiki is replaced with
+# its contents on every run (pages deleted here are deleted there), so edit pages in a pull request,
+# not in the wiki UI. Tip: Settings > General > Wikis > "Restrict editing to collaborators only".
+#
+# One-time setup: the wiki's git repository only exists after its first page has been created, so
+# open the Wiki tab, create any page (it is overwritten by the next run), then run this workflow
+# manually (Actions > Wiki > Run workflow). Until then this workflow fails at its clone step.
+# SPDX-License-Identifier: MIT
+name: Wiki
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/wiki/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wiki
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish wiki
+    # Wikis are not available for private repositories on GitHub Free, and the pages link to
+    # public URLs; publish only once the repository is public.
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # push to <repo>.wiki.git
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Plain git + rsync from the runner image: no third-party action holds this contents:write token.
+      # Pages deleted in docs/wiki are deleted in the wiki, the wiki's history is kept (one commit per
+      # run), and nothing is committed when nothing changed. Links already use wiki style
+      # ([Text](Page-Name)), so the pages are copied as they are.
+      - name: Publish docs/wiki to the wiki
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone --quiet "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git" "$RUNNER_TEMP/wiki"
+          rsync -a --delete --exclude .git docs/wiki/ "$RUNNER_TEMP/wiki/"
+          cd "$RUNNER_TEMP/wiki"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Wiki already up to date."
+          else
+            git commit --quiet -m "Update wiki from ${GITHUB_SHA}"
+            git push --quiet
+          fi

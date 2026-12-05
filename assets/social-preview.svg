@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-labelledby="t d">
+  <title id="t">Legacy Printer AirPrint Relay</title>
+  <desc id="d">AirPrint for legacy network printers · Docker · Synology</desc>
+  <rect width="1280" height="640" fill="#0f172a"/>
+  <rect x="0" y="0" width="1280" height="8" fill="#22d3ee"/>
+  <g transform="translate(104 178) scale(2.2)" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="6">
+    <g stroke="#e2e8f0">
+      <path d="M34 52V28a6 6 0 0 1 6-6h32a6 6 0 0 1 6 6v24"/>
+      <path d="M34 96H20A12 12 0 0 1 8 84V64a12 12 0 0 1 12-12h72a12 12 0 0 1 12 12v20a12 12 0 0 1-12 12H78"/>
+      <path d="M24 80h64"/>
+      <path d="M34 80v30a6 6 0 0 0 6 6h32a6 6 0 0 0 6-6V80"/>
+      <path d="M45 98h22M45 107h13" stroke-width="4"/>
+    </g>
+    <g stroke="#22d3ee">
+      <path d="M90 28a12 12 0 0 1 12 12"/>
+      <path d="M90 18a22 22 0 0 1 22 22"/>
+      <path d="M90 8a32 32 0 0 1 32 32"/>
+    </g>
+    <circle cx="90" cy="40" r="4.5" fill="#22d3ee" stroke="none"/>
+    <circle cx="90" cy="66" r="4" fill="#22d3ee" stroke="none"/>
+  </g>
+  <g font-family="Inter, 'DejaVu Sans', 'Helvetica Neue', Arial, sans-serif">
+    <text x="440" y="262" font-size="86" font-weight="800" fill="#f8fafc" letter-spacing="-1.5">Legacy Printer</text>
+    <text x="440" y="358" font-size="86" font-weight="800" fill="#22d3ee" letter-spacing="-1.5">AirPrint Relay</text>
+    <text x="442" y="430" font-size="28" font-weight="500" fill="#cbd5e1">AirPrint for legacy network printers · Docker · Synology</text>
+    <text x="442" y="476" font-size="22" font-weight="400" fill="#94a3b8">iPhone · iPad · Mac → PostScript / PCL over port 9100, LPD or IPP</text>
+  </g>
+  <rect x="104" y="540" width="1072" height="2" fill="#1e293b"/>
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, monospace" font-size="22" fill="#64748b">
+    <text x="104" y="590">github.com/jmoore2333/legacy-printer-airprint-relay</text>
+    <text x="1176" y="590" text-anchor="end">MIT · amd64 · arm64</text>
+  </g>
+</svg>

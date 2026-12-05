@@ -1,0 +1,3 @@
+legacy-printer-airprint-relay plain-text test page
+
+If you can read this, the relay converted plain text and delivered it to the printer.
