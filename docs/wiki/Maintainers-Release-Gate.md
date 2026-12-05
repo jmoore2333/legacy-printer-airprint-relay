@@ -49,8 +49,9 @@ commit by its ID. So check before you push, not after.
     The issue forms use only `bug`, `enhancement` and `printer-report`; GitHub creates `bug` and `enhancement` by
     default. Check with `gh label list --repo "$REPO"`.
 - [ ] One-time settings:
-  - **Settings › General › Pull Requests:** allow squash merging, with the pull request title as the default
+  - **Settings › General › Pull Requests:** allow squash merging only, with the pull request title as the default
     commit message.
+    - CLI: `gh api -X PATCH "repos/$REPO" -F allow_squash_merge=true -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=BLANK -F allow_merge_commit=false -F allow_rebase_merge=false`
 
 > [!NOTE]
 > **Starting private instead.** You can create the repository as private, validate there, and change its
@@ -81,10 +82,14 @@ nothing reaches 1.0.0 by accident. Still check the version in the release PR's t
   so turn it on before merging the release PR. Be sure the history is final first (step 1): the tag of an
   immutable release can never be used again, not even in a repository that is deleted and created again under the
   same name.
+  - CLI: `gh api -X PUT "repos/$REPO/immutable-releases"`; `gh api "repos/$REPO/immutable-releases"` shows the
+    setting.
 - [ ] Start the checks of the release PR that release-please opens (`chore(main): release 0.1.0`). The PR is opened
   with the workflow's own token, so GitHub creates its *CI* and *PR title* runs but holds them: select **Approve
   workflows to run** on the pull request and wait until both are green. Approve again if release-please has
   updated the pull request in the meantime.
+  - CLI: `gh run list --repo "$REPO" --status action_required` lists the held runs;
+    `gh api -X POST "repos/$REPO/actions/runs/<run-id>/approve"` approves one.
 - [ ] Merge the release PR.
 - [ ] The Release workflow creates tag `v0.1.0` and the GitHub release, then builds, tests and pushes the image to
   `ghcr.io/<owner>/legacy-printer-airprint-relay` (linux/amd64 and linux/arm64), with an SBOM, build provenance
@@ -99,11 +104,14 @@ so the image is public and nobody needs a login to pull it.
 
 - [ ] An anonymous pull works. Use a clean credential context, so that a login stored on your machine cannot hide
   a problem: `DOCKER_CONFIG=$(mktemp -d) docker pull ghcr.io/<owner>/legacy-printer-airprint-relay:0.1`
-- [ ] The tags are there: `0.1.0`, `0.1` and `latest`. There is no bare major tag while the version is 0.x.
+- [ ] The tags are there: `0.1.0`, `0.1` and `latest`, all on one digest, for linux/amd64 and linux/arm64. There is
+  no bare major tag while the version is 0.x. The registry lists one more tag, starting with `sha256-`: it holds
+  the attestation.
 - [ ] The image carries its version:
   `docker run --rm --entrypoint cat ghcr.io/<owner>/legacy-printer-airprint-relay:0.1 /usr/local/share/lpar/VERSION`
 - [ ] The artifact attestation exists:
   `gh attestation verify oci://ghcr.io/<owner>/legacy-printer-airprint-relay:0.1.0 --repo "$REPO"`
+  (exit status 0; add `--format json` to see the workflow and commit that built the image)
 - [ ] The package page (repository › Packages) names the repository and shows the image description.
 
 ## 5. Full validation on real hardware
@@ -144,9 +152,11 @@ reaches `main` without a pull request.
 
 - [ ] **About text and topics** (see below), and the website:
   `gh repo edit "$REPO" --homepage "https://legacyprinters.moore.nyc"`.
-- [ ] **Wiki:** the wiki's git repository exists only after its first page is created. Open the **Wiki** tab, create
-  any page (it gets overwritten), then run **Actions › Wiki › Run workflow** to publish `docs/wiki/`. Also set
-  Settings › General › Wikis › *Restrict editing to collaborators only*.
+- [ ] **Wiki:** the wiki's git repository exists only after its first page is created, and until then the Wiki
+  workflow fails (also on the first push). Open the **Wiki** tab, create any page (it gets overwritten), then run
+  **Actions › Wiki › Run workflow** (`gh workflow run wiki.yml --repo "$REPO"`) to publish `docs/wiki/`. Also set
+  Settings › General › Wikis › *Restrict editing to collaborators only*. A page address that was opened before
+  the page existed can keep redirecting to the wiki's start page for a few minutes.
 - [ ] **Social preview:** Settings › General › Social preview. Use a PNG, JPG or GIF under 1 MB, 1280×640 px for
   best display.
 - [ ] **Discussions:** Settings › General › Features › Discussions, with the default Q&A category (the issue forms

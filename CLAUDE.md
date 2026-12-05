@@ -14,14 +14,31 @@ It is configured only through environment variables, re-applied at every contain
 - `tests/e2e/run.sh`: end-to-end suite; `docs/wiki/`: all documentation; `.github/`: CI, release, issue forms
 - `site/`: landing page for `legacyprinters.moore.nyc` (static files; rules in `site/README.md`)
 
+## State of the repository
+
+- **Public from its first commit, and released.** Everything pushed is public at once and stays public: files,
+  history, commit identities, workflow logs. History is never rewritten or force-pushed. Releases are immutable:
+  a release tag can never be moved or used again.
+- **`main` takes changes only through pull requests** (ruleset: the CI jobs and *PR title* must pass; squash merge
+  only). The pull request title becomes the commit message and, for `feat:` and `fix:`, a line in the changelog
+  that users read. Work on a branch.
+- **Releases.** release-please keeps a release pull request open. GitHub holds that pull request's checks until
+  the maintainer approves them; merging it tags `vX.Y.Z` and publishes
+  `ghcr.io/jmoore2333/legacy-printer-airprint-relay` (public; linux/amd64 and linux/arm64). The procedure is in
+  `docs/wiki/Maintainers-Release-Gate.md`.
+- **Wiki and website.** CI publishes `docs/wiki/` to the wiki on every push to `main`. The website is live and is
+  deployed by hand, so after a change under `site/public/` the live page differs until the maintainer deploys.
+
 ## Rules
 
-- **Publishing is maintainer-only.** Never change repository visibility, push, tag, create releases, publish or
-  delete packages, edit repository settings, publish the wiki, or merge release pull requests. Prepare changes
-  locally and say what the maintainer needs to do.
+- **Publishing is maintainer-only.** Never push, open or merge a pull request, tag, create a release, publish or
+  delete a package, publish the wiki, or change repository settings or visibility, unless the maintainer asks
+  for that action in the conversation; one go-ahead covers that action only. Otherwise prepare the change on a
+  local branch and say what the maintainer needs to do.
 - **No personal or LAN data.** No real IP addresses, host names, serial numbers, home-directory paths or e-mail
   addresses (the only public address is `j@moore.nyc`). Examples use `192.0.2.10` (printer), `192.0.2.20` (relay
-  host), `192.0.2.0/24`, `printer.local`, `nas.local`. This applies to commit messages too.
+  host), `192.0.2.0/24`, `printer.local`, `nas.local`. This applies to commit messages, code comments and tests
+  too: the privacy check refuses any private-range address, wherever it stands.
 - **No vendor PPDs.** Never add `*.ppd` / `*.ppd.gz` files or paste their contents; most are not redistributable.
   Read them from outside the clone only (`scripts/profile-from-ppd.sh` reads, never copies).
 - **Tested is not supported.** Use the status words exactly: **Tested** = printers and client devices: run on real
@@ -47,7 +64,9 @@ It is configured only through environment variables, re-applied at every contain
 - **Generated files.** Do not edit `CHANGELOG.md` or `.release-please-manifest.json` by hand; release-please owns
   them.
 - **Shell.** Image scripts are POSIX sh and shellcheck-clean; log through `log`/`warn`/`die` in `common.sh`; never
-  `set -x` in the entrypoint or print secrets (the admin password passes through it).
+  `set -x` in the entrypoint or print secrets. The admin password and `PRINTER_URI` (it may hold a user name and
+  password) pass through it: an error message never echoes their value, and text that may quote a URI goes
+  through `mask_uri_credentials`.
 - **Workflows.** Pin third-party actions to a full commit SHA with a `# vX.Y.Z` comment; top-level
   `permissions: contents: read`, elevated per job only where needed; never `pull_request_target`.
 
@@ -62,6 +81,13 @@ make e2e       # 21 tests, about 6 minutes; TESTS="boot mdns" to run a subset
 make privacy   # personal data in files and history (incl. commit e-mails and time zones); must print "clean"
 ```
 
+- Commit with `TZ=UTC git commit …`: the privacy check and the pre-push hook refuse any offset but `+0000`.
+- `make lint` does not check links. CI's Links job does; its command is in the header of `lychee.toml`.
+- A fix to the image starts with an e2e case that fails without it (`t_config_validation` for settings that must
+  be refused, `t_config_accepted` for settings that must start).
+- Remove a relay container you started by hand with `docker rm -f -v`: the image declares volumes.
+
 Commit messages and PR titles are [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`,
 `docs:`, `test:`, `ci:`, `build:`, `refactor:`, `chore:`; `!` for breaking changes): release-please derives
-versions and the changelog from them.
+versions and the changelog from them. Only `feat` and `fix` appear in the changelog and lead to a release; a
+commit that touches only `site/` never does.
