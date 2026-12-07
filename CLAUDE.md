@@ -26,6 +26,9 @@ It is configured only through environment variables, re-applied at every contain
   the maintainer approves them; merging it tags `vX.Y.Z` and publishes
   `ghcr.io/jmoore2333/legacy-printer-airprint-relay` (public; linux/amd64 and linux/arm64). The procedure is in
   `docs/wiki/Maintainers-Release-Gate.md`.
+- **Dependabot.** Its routine pull requests (`ci(deps):` updates of the pinned actions) merge themselves once
+  the required checks pass (`.github/workflows/dependabot-automerge.yml`). Major updates of the actions that run
+  only when publishing wait for the maintainer; which is which is set by the groups in `.github/dependabot.yml`.
 - **Wiki and website.** CI publishes `docs/wiki/` to the wiki on every push to `main`. The website is live and is
   deployed by hand, so after a change under `site/public/` the live page differs until the maintainer deploys.
 

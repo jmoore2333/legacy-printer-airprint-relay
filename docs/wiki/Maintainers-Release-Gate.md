@@ -168,6 +168,10 @@ reaches `main` without a pull request.
   - CLI: `gh api -X PUT "repos/$REPO/private-vulnerability-reporting"`
 - [ ] **Fork pull requests:** Settings › Actions › General › *Approval for running fork pull request workflows from
   contributors* is at least at "first-time contributors".
+- [ ] **Auto-merge:** Settings › General › Pull Requests › *Allow auto-merge*. The Dependabot auto-merge workflow
+  needs it: Dependabot's routine pull requests then merge themselves once the required checks pass. Without it
+  they wait for a manual merge.
+  - CLI: `gh repo edit "$REPO" --enable-auto-merge`
 - [ ] **Branch protection** (a ruleset) for `main`:
   - require a pull request and the status checks of the CI workflow plus *PR title*
   - block force pushes and deletion
@@ -223,5 +227,12 @@ gh repo edit "$REPO" \
   green, then merge it.
 - [ ] If the Release workflow's publish job failed or never ran, run **Actions › Publish release image** with the
   tag.
+- [ ] Dependabot: look at every pull request of its own that is still open. Its routine ones merge themselves
+  when the required checks pass (all minor and patch updates, and major updates of the actions that pull-request
+  CI runs). One that is still open is either a major update of an action that runs only on `main` or when
+  publishing (`docker/login-action`, `docker/metadata-action`, `actions/attest-build-provenance`,
+  `googleapis/release-please-action`), which is yours to read and merge, or one where a required check or the
+  *Enable auto-merge* job failed. No pull request can test those four actions: after merging a major update of
+  one, read the summary of the next Release or Weekly rebuild run (tags, digest, attestation).
 - [ ] Scheduled workflows: GitHub pauses them after 60 days without repository activity. If its e-mail arrives,
   re-enable **Weekly rebuild** (Actions tab), or the security rebuilds stop.
