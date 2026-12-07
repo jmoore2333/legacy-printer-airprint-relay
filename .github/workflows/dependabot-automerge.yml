@@ -1,0 +1,65 @@
+# Dependabot's routine pull requests merge themselves.
+#
+# Dependabot keeps the pinned actions current (.github/dependabot.yml). For the two groups named
+# there, this workflow turns on GitHub's auto-merge, so the pull request is squash-merged as soon
+# as every required check of the `main` ruleset has passed (the CI jobs and "PR title"):
+#   - actions-minor-patch: minor and patch updates of every action
+#   - ci-majors: major updates of the actions that pull-request CI runs
+#
+# Every other Dependabot pull request waits for the maintainer. Today that is a major update of
+# docker/login-action, docker/metadata-action, actions/attest-build-provenance or
+# googleapis/release-please-action. They run only on main or when an image is published, so no
+# pull request can test them, and a mistake there is not always a failed run: the image is pushed
+# before it is attested, and a version tag is never overwritten. Minor and patch updates of those
+# four do merge themselves, although a pull request cannot test them either.
+#
+# The job runs only for pull requests that Dependabot opened from a branch of this repository, only
+# for events Dependabot itself caused, and only for branches of the two groups. A branch name it
+# does not recognise is left alone. It uses no action: the only program that runs with the write
+# token is `gh` from the runner image.
+#
+# `actions: write` is there because GitHub otherwise refuses to turn on auto-merge for a pull
+# request that changes a workflow file ("refusing to allow a GitHub App to create or update
+# workflow ... without `workflows` permission"), and every pull request handled here changes one.
+# This token cannot have a `workflows` permission. Granting `actions: write` is the workaround
+# other projects found; GitHub does not document it: https://github.com/cli/cli/issues/11493
+#
+# A pull request of one of the two groups that is still open needs a look: a required check
+# failed, it conflicts with main, or this job failed.
+#
+# Nothing depends on other workflows running on main for these commits: a `ci(deps)` commit is
+# never released, never touches docs/wiki, and its checks ran on the pull request.
+#
+# One-time repository setting: Settings > General > Pull Requests > "Allow auto-merge" (see the
+# wiki page Maintainers-Release-Gate). Without it the step below fails and the pull request waits.
+# SPDX-License-Identifier: MIT
+name: Dependabot auto-merge
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  automerge:
+    name: Enable auto-merge
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (startsWith(github.head_ref, 'dependabot/github_actions/actions-minor-patch-') ||
+      startsWith(github.head_ref, 'dependabot/github_actions/ci-majors-'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # merge the pull request
+      pull-requests: write # turn on auto-merge
+      actions: write # see the header: needed because the pull request changes workflow files
+    steps:
+      - name: Merge once the required checks have passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL"

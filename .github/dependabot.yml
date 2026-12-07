@@ -1,6 +1,9 @@
 # Dependabot version updates. Commit prefixes are Conventional Commit types that release-please does
 # not release on its own (ci).
 #
+# The pull requests of the two groups below merge themselves once the required checks have passed
+# (.github/workflows/dependabot-automerge.yml). Any other pull request waits for the maintainer.
+#
 # The Debian base image is not listed: Dependabot cannot update `ARG BASE_IMAGE=...` + `FROM
 # ${BASE_IMAGE}` (dependabot-core issue #2057). Instead every published image re-resolves
 # debian:trixie-slim to its current digest (publish-image.yml) and the Dockerfile upgrades the base
@@ -20,5 +23,22 @@ updates:
       prefix: ci
       include: scope
     groups:
-      github-actions:
+      # The group names are part of the branch names that dependabot-automerge.yml looks for.
+      # Minor and patch updates of every action, in one pull request. Merges itself.
+      actions-minor-patch:
         patterns: ["*"]
+        update-types: [minor, patch]
+      # Major updates of the actions that pull-request CI runs. Merges itself.
+      ci-majors:
+        patterns:
+          - actions/checkout
+          - anchore/scan-action
+          - docker/build-push-action
+          - docker/setup-buildx-action
+          - docker/setup-qemu-action
+        update-types: [major]
+      # A major update of any other action matches no group, gets a pull request of its own and
+      # waits for the maintainer. Those actions run only on main or when an image is published, so
+      # a pull request cannot test them: docker/login-action, docker/metadata-action,
+      # actions/attest-build-provenance, googleapis/release-please-action. The same holds for an
+      # action that a workflow starts to use later, until it is added to ci-majors.

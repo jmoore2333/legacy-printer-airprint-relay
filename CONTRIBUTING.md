@@ -218,13 +218,29 @@ it. CI does not start by itself on the release pull request: it is opened with t
 creates the runs but holds them until a maintainer selects **Approve workflows to run**. The pull request only
 changes `CHANGELOG.md` and `.release-please-manifest.json`.
 
+## Dependency updates
+
+- **Actions.** Every workflow pins its actions to a commit. Dependabot checks them on Mondays
+  (`.github/dependabot.yml`), waits seven days after an action's new release, and opens pull requests with the
+  `ci` prefix, which never cause a release. Two kinds merge by themselves once the required checks pass
+  (`.github/workflows/dependabot-automerge.yml` turns on auto-merge for them): the pull request with all minor and
+  patch updates, and the one with major updates of the actions that pull-request CI runs. A major update of an
+  action that runs only on `main` or when an image is published (`docker/login-action`, `docker/metadata-action`,
+  `actions/attest-build-provenance`, `googleapis/release-please-action`) waits for the maintainer, because no pull
+  request can test it. A Dependabot pull request that stays open therefore needs a look: it is one of those
+  majors, a required check failed, it conflicts with `main`, or the auto-merge job failed. When a workflow starts
+  to use a new action that pull-request CI runs, add it to the `ci-majors` group in `.github/dependabot.yml`.
+- **Debian base image and packages.** These are not Dependabot's: every published image re-resolves the base
+  image and upgrades its packages, and the Monday rebuild above refreshes the latest release.
+- **Linter images** pinned in the `Makefile` are updated by hand.
+
 ## Maintainer-only tasks
 
 Changing the repository's visibility, publishing or deleting packages, editing repository settings, merging
 release pull requests and deploying the website are done by the maintainer only. One-time settings the workflows rely on:
 
 - Settings › General › Pull Requests: allow squash merging, with the pull request title as the default commit
-  message.
+  message. Allow auto-merge, so that Dependabot's routine pull requests can merge themselves.
 - A branch ruleset on `main` that requires the CI checks and *PR title*. Release pull requests need no bypass:
   their runs start when a maintainer approves them (see the release gate).
 - Settings › Actions › General: allow GitHub Actions to create and approve pull requests (release-please).
